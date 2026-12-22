@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Arial tuned to Inter metrics: the swap from fallback to Inter does not move the text. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  size-adjust: 107.4%;
+  ascent-override: 90.2%;
+  descent-override: 22.48%;
+  line-gap-override: 0%;
+}
+
+html {
+  /* The scrollbar appearing or the modal locking scroll never moves the page. */
+  scrollbar-gutter: stable;
+  background-color: #f5f5f4;
+}
+
+body {
+  @apply bg-page font-sans text-body text-ink antialiased;
+}

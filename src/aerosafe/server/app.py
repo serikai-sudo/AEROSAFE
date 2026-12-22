@@ -45,6 +45,8 @@ def create_app(settings: Settings) -> FastAPI:
     from aerosafe.server.routes_growth import router as growth_router
     from aerosafe.server.routes_parts import router as parts_router
     from aerosafe.server.routes_scans import router as scans_router
+    from aerosafe.server.routes_ui import router as ui_router
+    from aerosafe.server.simulation import JobRegistry
 
     engine = make_engine(settings)
 
@@ -57,6 +59,7 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="AEROSAFE ultrasound history", lifespan=lifespan)
     app.state.settings = settings
     app.state.session_factory = make_session_factory(engine)
+    app.state.scan_jobs = JobRegistry()
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
@@ -74,4 +77,11 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(parts_router)
     app.include_router(scans_router)
     app.include_router(growth_router)
+    app.include_router(ui_router)
     return app
+
+
+def create_default_app() -> FastAPI:
+    """Application with settings from the environment, for
+    ``uvicorn --factory aerosafe.server.app:create_default_app``."""
+    return create_app(Settings())
