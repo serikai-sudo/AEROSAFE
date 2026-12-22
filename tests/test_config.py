@@ -25,6 +25,10 @@ def test_default_blocks() -> None:
     assert ultrasound.sidelobe_floor_frac == 0.4
     assert (ultrasound.risk_amp_weight, ultrasound.risk_size_weight) == (0.6, 0.4)
     assert (ultrasound.risk_amp_scale, ultrasound.risk_size_scale_mm) == (4.0, 10.0)
+    assert ultrasound.max_match_distance_mm == 3.0
+    assert (ultrasound.growth_min_delta_mm, ultrasound.growth_significance_factor) == (0.5, 3.0)
+    assert (ultrasound.critical_size_mm, ultrasound.forecast_min_points) == (10.0, 3)
+    assert ultrasound.registration_floor_frac == 0.25
 
 
 def test_probe_and_adc_frequencies_are_separate_fields() -> None:

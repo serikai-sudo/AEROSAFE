@@ -13,6 +13,14 @@ from aerosafe.contracts.base import Contract, Float32Array1D, Float32Array2D, Fl
 from aerosafe.contracts.calibration import CalibrationParams
 from aerosafe.contracts.defect import Defect, DetectionResult
 from aerosafe.contracts.geometry import ArrayGeometry
+from aerosafe.contracts.growth import (
+    ComparisonReport,
+    ComparisonVerdict,
+    GrowthForecast,
+    MatchedDefect,
+    MatchStatus,
+    TrackPoint,
+)
 from aerosafe.contracts.image import SliceImage
 from aerosafe.contracts.quality import ChannelQuality, QualityCode, QualityIssue, RunQuality
 from aerosafe.contracts.recording import RecordingSource, UltrasoundRecording
@@ -30,6 +38,8 @@ __all__ = [
     "CalibrationParams",
     "Channel",
     "ChannelQuality",
+    "ComparisonReport",
+    "ComparisonVerdict",
     "Contract",
     "Defect",
     "DetectionResult",
@@ -37,7 +47,10 @@ __all__ = [
     "Float32Array1D",
     "Float32Array2D",
     "Float64Array1D",
+    "GrowthForecast",
     "HotZone",
+    "MatchStatus",
+    "MatchedDefect",
     "PartInfo",
     "QualityCode",
     "QualityIssue",
@@ -52,6 +65,7 @@ __all__ = [
     "StoredScan",
     "ThermalFrame",
     "ThermalResult",
+    "TrackPoint",
     "UltrasoundRecording",
     "Verdict",
 ]

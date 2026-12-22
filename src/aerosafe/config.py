@@ -105,6 +105,38 @@ class UltrasoundSettings(BaseSettings):
     risk_size_scale_mm: float = Field(
         default=10.0, gt=0.0, description="Spot width that gives the full size part of the risk."
     )
+    max_match_distance_mm: float = Field(
+        default=3.0,
+        gt=0.0,
+        description="Defects of two scans farther apart than this (after registration) are "
+        "not the same defect.",
+    )
+    growth_min_delta_mm: float = Field(
+        default=0.5, gt=0.0, description="Absolute floor of a significant spot-width growth."
+    )
+    growth_significance_factor: float = Field(
+        default=3.0,
+        gt=0.0,
+        description="Growth is significant only above this many times the repeatability "
+        "spread (repeatability_cv * baseline size).",
+    )
+    critical_size_mm: float = Field(
+        default=10.0,
+        gt=0.0,
+        description="Spot width the forecast counts down to. Demo value: a real criterion needs "
+        "the standard of the part.",
+    )
+    forecast_min_points: int = Field(
+        default=3, ge=2, description="No growth forecast from fewer scans than this."
+    )
+    registration_floor_frac: float = Field(
+        default=0.25,
+        ge=0.0,
+        lt=1.0,
+        description="Before phase correlation each slice keeps only max(a - f * max, 0). Without "
+        "it the static background (noise, back-wall gate residue, edges) dominates the whitened "
+        "spectrum and a 1.4 mm shift is measured as 0; with 0.25 the error was <= 0.04 mm.",
+    )
 
     @model_validator(mode="after")
     def _check_band(self) -> "UltrasoundSettings":

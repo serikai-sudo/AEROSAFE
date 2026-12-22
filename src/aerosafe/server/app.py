@@ -42,6 +42,7 @@ def get_settings(request: Request) -> Settings:
 
 
 def create_app(settings: Settings) -> FastAPI:
+    from aerosafe.server.routes_growth import router as growth_router
     from aerosafe.server.routes_parts import router as parts_router
     from aerosafe.server.routes_scans import router as scans_router
 
@@ -72,4 +73,5 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.include_router(parts_router)
     app.include_router(scans_router)
+    app.include_router(growth_router)
     return app

@@ -1,7 +1,7 @@
-"""U7: FastAPI routes over the part history (TestClient)."""
+"""U7-U8: FastAPI routes over the part history, comparison and growth track (TestClient)."""
 
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -11,9 +11,11 @@ from httpx import Response
 
 from aerosafe.config import Settings
 from aerosafe.contracts.defect import Defect, DetectionResult
+from aerosafe.contracts.growth import ComparisonReport
 from aerosafe.contracts.image import SliceImage
 from aerosafe.server.app import create_app
 from aerosafe.ultrasound.calibration import build_calibration
+from conftest import Scatterer, SyntheticPipeline
 
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 LONG_DASH = "\u2014"
@@ -149,3 +151,79 @@ def test_validation_errors_use_the_common_format(client: TestClient) -> None:
     body["fmc"] = {"n_elements": 1, "ascans": []}
     assert_error(client.post("/scans", json=body), 422, "validation_error")
     assert_error(client.post("/parts", json={"part_id": ""}), 422, "validation_error")
+
+
+# --- U8: comparison and growth track -------------------------------------------------------
+
+
+def post_pipeline_scan(
+    client: TestClient,
+    pipeline: SyntheticPipeline,
+    part_id: str,
+    scene: tuple[Scatterer, ...],
+    *,
+    seed: int,
+    hours: int,
+) -> str:
+    image, detection, calibration = pipeline.scan(scene, seed)
+    body = {
+        "part_id": part_id,
+        "scanned_at": (T0 + timedelta(hours=hours)).isoformat(),
+        "position_index": image.position_index,
+        "source": "sim",
+        "notes": "synthetic",
+        "detection": detection.model_dump(mode="json"),
+        "slice": image.model_dump(mode="json"),
+        "calibration": calibration.model_dump(mode="json"),
+    }
+    response = client.post("/scans", json=body)
+    assert response.status_code == 201, response.text
+    scan_id: str = response.json()["scan_id"]
+    return scan_id
+
+
+def test_comparison_without_baseline_is_409(client: TestClient) -> None:
+    create_part(client, "P-1")
+    create_part(client, "P-2")
+    scan_id = post_scan(client, "P-1")
+    foreign = post_scan(client, "P-2")
+    assert_error(client.get(f"/parts/P-1/comparison/{scan_id}"), 409, "baseline_missing")
+    assert_error(client.get("/parts/P-1/comparison/nope"), 404, "not_found")
+    assert_error(client.get(f"/parts/nope/comparison/{scan_id}"), 404, "not_found")
+    client.put(f"/parts/P-1/baseline/{scan_id}")
+    assert_error(client.get(f"/parts/P-1/comparison/{foreign}"), 400, "scan_not_in_part")
+    assert_error(client.get("/parts/nope/track?x_mm=0&depth_mm=7"), 404, "not_found")
+    assert_error(client.get("/parts/P-1/track?x_mm=0"), 422, "validation_error")
+
+
+def test_comparison_and_track_full_cycle(client: TestClient, pipeline: SyntheticPipeline) -> None:
+    create_part(client, "P-1")
+    baseline = post_pipeline_scan(client, pipeline, "P-1", pipeline.crack(2), seed=1, hours=0)
+    shifted = post_pipeline_scan(
+        client, pipeline, "P-1", pipeline.crack(2, shift_x_mm=1.4), seed=2, hours=1
+    )
+    grown = post_pipeline_scan(client, pipeline, "P-1", pipeline.crack(4), seed=14, hours=2)
+    assert client.put(f"/parts/P-1/baseline/{baseline}").status_code == 200
+
+    response = client.get(f"/parts/P-1/comparison/{shifted}")
+    assert response.status_code == 200, response.text
+    report = ComparisonReport.model_validate(response.json())
+    assert report.baseline_scan_id == baseline
+    assert report.current_scan_id == shifted
+    assert report.registration_applied
+    assert report.shift_x_mm == pytest.approx(1.4, abs=0.3)
+    assert [match.status for match in report.matches] == ["stable"]
+    assert report.verdict == "ok"
+
+    grown_report = client.get(f"/parts/P-1/comparison/{grown}").json()
+    assert [match["status"] for match in grown_report["matches"]] == ["growing"]
+    assert grown_report["verdict"] == "watch"
+
+    track = client.get("/parts/P-1/track", params={"x_mm": 0.0, "depth_mm": 14.0})
+    assert track.status_code == 200, track.text
+    body = track.json()
+    assert set(body) == {"points", "forecast"}
+    assert [point["scan_id"] for point in body["points"]] == [baseline, shifted, grown]
+    assert body["forecast"]["n_points"] == 3
+    assert body["forecast"]["reason"]
+    assert LONG_DASH not in track.text
