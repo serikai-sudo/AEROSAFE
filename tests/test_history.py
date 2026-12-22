@@ -1,5 +1,7 @@
 """U7: part history repository (SQLite metadata + NPZ arrays)."""
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -17,7 +19,6 @@ from aerosafe.contracts.geometry import ArrayGeometry
 from aerosafe.contracts.image import SliceImage
 from aerosafe.contracts.scan import PartInfo
 from aerosafe.platform.db import repository
-from aerosafe.platform.db.engine import init_db, make_engine, make_session_factory
 from aerosafe.platform.db.models import UltrasoundScanRow
 from aerosafe.ultrasound.calibration import build_calibration
 from aerosafe.ultrasound.detection import (
@@ -88,10 +89,8 @@ def store_settings(tmp_path: Path) -> Settings:
     return Settings(data_dir=tmp_path / "data", db_path=tmp_path / "db" / "aerosafe.db")
 
 
-def open_session(settings: Settings) -> Session:
-    engine = make_engine(settings)
-    init_db(engine)
-    return make_session_factory(engine)()
+History = tuple[Settings, Session]
+HistoryOpener = Callable[[Settings], AbstractContextManager[Session]]
 
 
 def add_part(session: Session, part_id: str) -> PartInfo:
@@ -125,9 +124,8 @@ def save(
     )
 
 
-def test_round_trip_keeps_every_field(tmp_path: Path) -> None:
-    settings = store_settings(tmp_path)
-    session = open_session(settings)
+def test_round_trip_keeps_every_field(history: History) -> None:
+    settings, session = history
     add_part(session, "P-1")
     scan_id = save(session, settings, "P-1")
     _, image, detection, calibration = u6_scan()
@@ -161,27 +159,29 @@ def test_round_trip_keeps_every_field(tmp_path: Path) -> None:
     assert row.slice_npz_path == f"scans/P-1/{scan_id}/slice.npz"
 
 
-def test_history_reopens_after_restart_without_instrument(tmp_path: Path) -> None:
+def test_history_reopens_after_restart_without_instrument(
+    tmp_path: Path, open_history: HistoryOpener
+) -> None:
     settings = store_settings(tmp_path)
-    first = open_session(settings)
-    add_part(first, "P-1")
-    scan_id = save(first, settings, "P-1")
-    repository.set_baseline(first, "P-1", scan_id)
-    first.close()
+    with open_history(settings) as first:
+        add_part(first, "P-1")
+        scan_id = save(first, settings, "P-1")
+        repository.set_baseline(first, "P-1", scan_id)
 
-    restarted = open_session(store_settings(tmp_path))
-    baseline = repository.get_baseline(restarted, "P-1")
-    assert baseline is not None
-    assert baseline.scan_id == scan_id
-    assert baseline.calibration == u6_scan()[3]
-    assert repository.get_part(restarted, "P-1") is not None
-    image = repository.load_slice(restarted, settings, scan_id)
-    np.testing.assert_array_equal(image.amplitudes, u6_scan()[1].amplitudes)
+    # the first engine is disposed: a fresh one on the same file, no instrument objects
+    restarted_settings = store_settings(tmp_path)
+    with open_history(restarted_settings) as restarted:
+        baseline = repository.get_baseline(restarted, "P-1")
+        assert baseline is not None
+        assert baseline.scan_id == scan_id
+        assert baseline.calibration == u6_scan()[3]
+        assert repository.get_part(restarted, "P-1") is not None
+        image = repository.load_slice(restarted, restarted_settings, scan_id)
+        np.testing.assert_array_equal(image.amplitudes, u6_scan()[1].amplitudes)
 
 
-def test_baseline_is_chosen_by_operator_only(tmp_path: Path) -> None:
-    settings = store_settings(tmp_path)
-    session = open_session(settings)
+def test_baseline_is_chosen_by_operator_only(history: History) -> None:
+    settings, session = history
     add_part(session, "P-1")
     add_part(session, "P-2")
     first = save(session, settings, "P-1", hours=0)
@@ -213,9 +213,8 @@ def test_baseline_is_chosen_by_operator_only(tmp_path: Path) -> None:
     assert repository.get_baseline(session, "P-2") is None
 
 
-def test_parts_are_isolated_and_newest_first(tmp_path: Path) -> None:
-    settings = store_settings(tmp_path)
-    session = open_session(settings)
+def test_parts_are_isolated_and_newest_first(history: History) -> None:
+    settings, session = history
     add_part(session, "A")
     add_part(session, "B")
     a_old = save(session, settings, "A", hours=0)
@@ -228,9 +227,8 @@ def test_parts_are_isolated_and_newest_first(tmp_path: Path) -> None:
     assert [part.part_id for part in repository.list_parts(session)] == ["A", "B"]
 
 
-def test_fmc_npz_round_trip(tmp_path: Path) -> None:
-    settings = store_settings(tmp_path)
-    session = open_session(settings)
+def test_fmc_npz_round_trip(history: History) -> None:
+    settings, session = history
     add_part(session, "P-1")
     with_fmc = save(session, settings, "P-1", with_fmc=True)
     without_fmc = save(session, settings, "P-1")
@@ -247,9 +245,8 @@ def test_fmc_npz_round_trip(tmp_path: Path) -> None:
     assert repository.load_fmc(session, settings, without_fmc) is None
 
 
-def test_duplicate_part_and_unknown_part_are_rejected(tmp_path: Path) -> None:
-    settings = store_settings(tmp_path)
-    session = open_session(settings)
+def test_duplicate_part_and_unknown_part_are_rejected(history: History) -> None:
+    settings, session = history
     add_part(session, "P-1")
     with pytest.raises(repository.PartExistsError):
         add_part(session, "P-1")
