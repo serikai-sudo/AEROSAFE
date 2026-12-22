@@ -10,6 +10,9 @@ Model (2D, longitudinal waves, isotropic metal, omnidirectional point elements):
 * stationary additive Gaussian receiver noise, the same level for every A-scan.
 
 Time zero is the firing instant. The output is deterministic for a given seed.
+
+The module also synthesizes single A-scan recordings (stage U1) with an initial bang,
+a backwall echo and an optional extra reflector, in the same format as a file import.
 """
 
 import logging
@@ -24,6 +27,7 @@ from aerosafe.config import Settings
 from aerosafe.contracts.ascan import AScan, FMCMatrix
 from aerosafe.contracts.base import Contract
 from aerosafe.contracts.geometry import ArrayGeometry
+from aerosafe.contracts.recording import UltrasoundRecording
 from aerosafe.hal.base import FMCSource
 
 logger = logging.getLogger(__name__)
@@ -35,6 +39,18 @@ BACKWALL_AMPLITUDE = 2.0
 """Backwall echo amplitude; scatterer echoes never exceed 1, so the backwall is stronger."""
 
 MM_TO_M = 1e-3
+
+SINGLE_BACKWALL_AMPLITUDE_V = 1.0
+"""Backwall echo amplitude of a synthetic single recording."""
+
+SINGLE_REFLECTOR_AMPLITUDE_V = 0.5
+"""Extra reflector echo amplitude of a synthetic single recording."""
+
+DEMO_FIRST_ECHO_S = 2e-6
+DEMO_SECOND_ECHO_S = 6e-6
+DEMO_INITIAL_BANG_DECAY_S = 0.5e-6
+"""Short ring-down for the demo: with 1.5 us the bang tail at 2 us (0.79 V) shifts the
+envelope peak of the first echo by more than 0.1 us."""
 
 
 class PointScatterer(Contract):
@@ -91,13 +107,18 @@ class SyntheticFMCSource(FMCSource):
         sample_rate_hz: float = 50e6,
         n_samples: int = 4096,
         center_freq_hz: float | None = None,
-        pulse_bandwidth_frac: float = 0.6,
+        pulse_bandwidth_frac: float | None = None,
         noise_snr_db: float = 30.0,
         seed: int,
     ) -> None:
         settings = Settings()
         center_freq_hz = (
             settings.ultrasound.probe_center_freq_hz if center_freq_hz is None else center_freq_hz
+        )
+        pulse_bandwidth_frac = (
+            settings.ultrasound.probe_bandwidth_frac
+            if pulse_bandwidth_frac is None
+            else pulse_bandwidth_frac
         )
         if sample_rate_hz <= 0.0:
             raise ValueError("sample_rate_hz must be positive")
@@ -250,3 +271,99 @@ class SyntheticFMCSource(FMCSource):
             )
         noise_std = reference_rms / 10.0 ** (noise_snr_db / 20.0)
         return scatter_part + backwall_part, noise_std
+
+
+def synthesize_recording(
+    settings: Settings,
+    *,
+    specimen_thickness_mm: float,
+    electronics_delay_s: float = 0.0,
+    extra_reflector_depth_mm: float | None = None,
+    initial_bang_amplitude: float = 3.0,
+    initial_bang_decay_s: float = 1.5e-6,
+    noise_std: float = 0.01,
+    n_samples: int = 4096,
+    seed: int,
+) -> UltrasoundRecording:
+    """Simulate one pulse-echo A-scan of a plate, as the digitizer would record it.
+
+    Sampling at ``settings.ultrasound.adc_sample_rate_hz``; pulse carrier and bandwidth
+    from ``probe_center_freq_hz`` and ``probe_bandwidth_frac``. Components (volts):
+
+    * initial bang ``A * exp(-t / tau) * cos(2 pi f t)`` starting at t = 0;
+    * backwall echo at ``electronics_delay_s + 2 * thickness / c``;
+    * optional extra reflector echo at ``electronics_delay_s + 2 * depth / c``;
+    * white Gaussian noise with ``noise_std`` volts, generator seeded by ``seed``.
+    """
+    ultrasound = settings.ultrasound
+    if specimen_thickness_mm <= 0.0:
+        raise ValueError("specimen_thickness_mm must be positive")
+    if electronics_delay_s < 0.0:
+        raise ValueError("electronics_delay_s must be non-negative")
+    if initial_bang_amplitude < 0.0 or initial_bang_decay_s <= 0.0:
+        raise ValueError("initial bang amplitude must be >= 0 and decay positive")
+    if noise_std < 0.0:
+        raise ValueError("noise_std must be non-negative")
+    if n_samples < 1:
+        raise ValueError("n_samples must be at least 1")
+    if extra_reflector_depth_mm is not None and not (
+        0.0 < extra_reflector_depth_mm < specimen_thickness_mm
+    ):
+        raise ValueError("extra reflector must lie strictly between the surface and the backwall")
+
+    sample_rate_hz = ultrasound.adc_sample_rate_hz
+    center_freq_hz = ultrasound.probe_center_freq_hz
+    sigma_s = gaussian_pulse_sigma_s(center_freq_hz, ultrasound.probe_bandwidth_frac)
+    sound_speed_mm_s = ultrasound.sound_speed_m_s / MM_TO_M
+    time_s = np.arange(n_samples, dtype=np.float64) / sample_rate_hz
+    window_end_s = float(time_s[-1])
+
+    echoes = [(specimen_thickness_mm, SINGLE_BACKWALL_AMPLITUDE_V)]
+    if extra_reflector_depth_mm is not None:
+        echoes.append((extra_reflector_depth_mm, SINGLE_REFLECTOR_AMPLITUDE_V))
+
+    voltage_v = (
+        initial_bang_amplitude
+        * np.exp(-time_s / initial_bang_decay_s)
+        * np.cos(2.0 * np.pi * center_freq_hz * time_s)
+    )
+    for depth_mm, amplitude_v in echoes:
+        arrival_s = electronics_delay_s + 2.0 * depth_mm / sound_speed_mm_s
+        if arrival_s + 3.0 * sigma_s > window_end_s:
+            raise ValueError(
+                f"echo from {depth_mm} mm arrives at {arrival_s * 1e6:.3f} us, outside the "
+                f"{window_end_s * 1e6:.3f} us recording window"
+            )
+        delay_s = time_s - arrival_s
+        voltage_v = voltage_v + amplitude_v * np.cos(
+            2.0 * np.pi * center_freq_hz * delay_s
+        ) * np.exp(-(delay_s**2) / (2.0 * sigma_s**2))
+    voltage_v = voltage_v + np.random.default_rng(seed).normal(0.0, noise_std, n_samples)
+
+    return UltrasoundRecording(
+        voltage_v=voltage_v,
+        sample_rate_hz=sample_rate_hz,
+        t0_s=0.0,
+        source="sim",
+        thickness_mm=specimen_thickness_mm,
+        channel_note="synthetic single A-scan",
+        recorded_at=datetime.now(UTC),
+    )
+
+
+def demo_recording(settings: Settings) -> UltrasoundRecording:
+    """Check example of plan page 2: echo packets centred at exactly 2 us and 6 us.
+
+    Depths follow from the configured speed of sound: the reflector at ``c * 1 us`` and
+    the backwall at three times that depth (18.96 mm in aluminium at 6320 m/s).
+    """
+    sound_speed_mm_s = settings.ultrasound.sound_speed_m_s / MM_TO_M
+    reflector_depth_mm = sound_speed_mm_s * DEMO_FIRST_ECHO_S / 2.0
+    thickness_mm = sound_speed_mm_s * DEMO_SECOND_ECHO_S / 2.0
+    return synthesize_recording(
+        settings,
+        specimen_thickness_mm=thickness_mm,
+        extra_reflector_depth_mm=reflector_depth_mm,
+        initial_bang_decay_s=DEMO_INITIAL_BANG_DECAY_S,
+        seed=0,
+    )

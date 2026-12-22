@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "aerosafe"
 version = "0.1.0"
-description = "Detects mechanical changes in a small satellite from onboard sensor records and tells competing causes apart."
+description = "Two branches: a ground ultrasonic FMC/TFM scanner for hidden defects in metal parts, and vibration-based diagnosis of mechanical changes in a CubeSat model."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

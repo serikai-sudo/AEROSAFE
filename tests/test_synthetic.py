@@ -1,4 +1,4 @@
-"""Tests for ArrayGeometry and the physics-based synthetic FMC generator.
+"""Tests for ArrayGeometry, the synthetic FMC generator and single-recording simulation.
 
 Expected arrival times are computed here independently from the generator code.
 """
@@ -13,8 +13,17 @@ from pydantic import ValidationError
 from aerosafe.config import Settings
 from aerosafe.contracts.ascan import FMCMatrix
 from aerosafe.contracts.geometry import ArrayGeometry
+from aerosafe.contracts.recording import UltrasoundRecording
 from aerosafe.hal.base import FMCSource
-from aerosafe.ultrasound.sim import PointScatterer, SyntheticFMCSource, SyntheticScene
+from aerosafe.ultrasound.preprocessing import envelope
+from aerosafe.ultrasound.sim import (
+    PointScatterer,
+    SyntheticFMCSource,
+    SyntheticScene,
+    demo_recording,
+    gaussian_pulse_sigma_s,
+    synthesize_recording,
+)
 
 N_ELEMENTS = 8
 PITCH_MM = 2.0
@@ -228,3 +237,113 @@ def test_source_rejects_nyquist_violation() -> None:
 def test_source_rejects_scene_outside_window() -> None:
     with pytest.raises(ValueError, match="recording window"):
         SyntheticFMCSource(GEOMETRY, EMPTY_SCENE, n_samples=64, seed=0)
+
+
+# --- single recording (U1) ---------------------------------------------------------------
+
+
+def envelope_peak_s(recording: UltrasoundRecording, center_s: float, half_width_s: float) -> float:
+    """Time of the envelope maximum within ``center_s +- half_width_s``."""
+    time_s = recording.time_s
+    window = np.abs(time_s - center_s) <= half_width_s
+    return float(time_s[window][np.argmax(envelope(recording.voltage_v)[window])])
+
+
+def test_demo_recording_echoes_at_2_and_6_us() -> None:
+    settings = Settings()
+    recording = demo_recording(settings)
+    assert recording.source == "sim"
+    assert recording.sample_rate_hz == settings.ultrasound.adc_sample_rate_hz
+    assert recording.sample_rate_hz != settings.ultrasound.probe_center_freq_hz
+    first_s = envelope_peak_s(recording, 2e-6, 0.5e-6)
+    second_s = envelope_peak_s(recording, 6e-6, 0.5e-6)
+    assert first_s == pytest.approx(2e-6, abs=0.1e-6)
+    assert second_s == pytest.approx(6e-6, abs=0.1e-6)
+    assert second_s - first_s == pytest.approx(4e-6, abs=0.1e-6)
+
+
+def test_long_initial_bang_shifts_near_echo() -> None:
+    """Why the demo uses a short ring-down: the default 1.5 us bang biases the 2 us echo."""
+    settings = Settings()
+    reflector_depth_mm = SOUND_SPEED_M_S * 1e-6 * 1e3
+
+    def near_echo_error_s(initial_bang_decay_s: float) -> float:
+        recording = synthesize_recording(
+            settings,
+            specimen_thickness_mm=3 * reflector_depth_mm,
+            extra_reflector_depth_mm=reflector_depth_mm,
+            initial_bang_decay_s=initial_bang_decay_s,
+            noise_std=0.0,
+            seed=0,
+        )
+        return abs(envelope_peak_s(recording, 2e-6, 0.5e-6) - 2e-6)
+
+    assert near_echo_error_s(1.5e-6) > 0.1e-6
+    assert near_echo_error_s(0.5e-6) < 0.05e-6
+
+
+def test_electronics_delay_shifts_backwall_by_exactly_the_delay() -> None:
+    settings = Settings()
+    sample_s = 1.0 / settings.ultrasound.adc_sample_rate_hz
+    peaks_s = []
+    for delay_s in (0.0, 1e-6):
+        recording = synthesize_recording(
+            settings,
+            specimen_thickness_mm=30.0,
+            electronics_delay_s=delay_s,
+            noise_std=0.0,
+            seed=0,
+        )
+        expected_s = delay_s + 2 * 30.0e-3 / SOUND_SPEED_M_S
+        peaks_s.append(envelope_peak_s(recording, expected_s, 0.5e-6))
+    assert peaks_s[1] - peaks_s[0] == pytest.approx(1e-6, abs=sample_s)
+
+
+def test_backwall_within_window_at_adc_rate() -> None:
+    settings = Settings()
+    recording = synthesize_recording(settings, specimen_thickness_mm=30.0, seed=0)
+    assert recording.sample_rate_hz == 125e6
+    assert recording.voltage_v.size == 4096
+    backwall_s = 2 * 30.0e-3 / SOUND_SPEED_M_S
+    assert backwall_s < recording.duration_s
+    assert envelope_peak_s(recording, backwall_s, 0.5e-6) == pytest.approx(backwall_s, abs=0.1e-6)
+    with pytest.raises(ValueError, match="outside"):
+        synthesize_recording(settings, specimen_thickness_mm=150.0, seed=0)
+
+
+def test_single_recording_validation_and_determinism() -> None:
+    settings = Settings()
+    with pytest.raises(ValueError, match="extra reflector"):
+        synthesize_recording(
+            settings, specimen_thickness_mm=20.0, extra_reflector_depth_mm=20.0, seed=0
+        )
+    with pytest.raises(ValueError, match="electronics_delay_s"):
+        synthesize_recording(
+            settings, specimen_thickness_mm=20.0, electronics_delay_s=-1e-9, seed=0
+        )
+    first = synthesize_recording(settings, specimen_thickness_mm=20.0, seed=5)
+    second = synthesize_recording(settings, specimen_thickness_mm=20.0, seed=5)
+    assert first.voltage_v.tobytes() == second.voltage_v.tobytes()
+
+
+def test_fmc_bandwidth_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    def source(**kwargs: float) -> SyntheticFMCSource:
+        return SyntheticFMCSource(
+            GEOMETRY,
+            ONE_SCATTERER,
+            sample_rate_hz=SAMPLE_RATE_HZ,
+            n_samples=N_SAMPLES,
+            seed=0,
+            **kwargs,
+        )
+
+    ultrasound = Settings().ultrasound
+    center_freq_hz = ultrasound.probe_center_freq_hz
+    assert source().pulse_sigma_s == gaussian_pulse_sigma_s(
+        center_freq_hz, ultrasound.probe_bandwidth_frac
+    )
+    monkeypatch.setenv("AEROSAFE_US_PROBE_BANDWIDTH_FRAC", "0.4")
+    assert source().pulse_sigma_s == gaussian_pulse_sigma_s(center_freq_hz, 0.4)
+    assert source(pulse_bandwidth_frac=0.8).pulse_sigma_s == gaussian_pulse_sigma_s(
+        center_freq_hz, 0.8
+    )

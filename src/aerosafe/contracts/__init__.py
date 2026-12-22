@@ -15,6 +15,7 @@ from aerosafe.contracts.defect import Defect, DetectionResult
 from aerosafe.contracts.geometry import ArrayGeometry
 from aerosafe.contracts.image import SliceImage
 from aerosafe.contracts.quality import ChannelQuality, QualityCode, QualityIssue, RunQuality
+from aerosafe.contracts.recording import RecordingSource, UltrasoundRecording
 from aerosafe.contracts.result import Result, Verdict
 from aerosafe.contracts.run import Axis, Channel, Run, RunSource, SensorRole
 from aerosafe.contracts.scan import PartInfo, ScanRecord
@@ -40,6 +41,7 @@ __all__ = [
     "PartInfo",
     "QualityCode",
     "QualityIssue",
+    "RecordingSource",
     "Result",
     "Run",
     "RunQuality",
@@ -49,5 +51,6 @@ __all__ = [
     "SliceImage",
     "ThermalFrame",
     "ThermalResult",
+    "UltrasoundRecording",
     "Verdict",
 ]
