@@ -18,7 +18,7 @@ from aerosafe.contracts.quality import ChannelQuality, QualityCode, QualityIssue
 from aerosafe.contracts.recording import RecordingSource, UltrasoundRecording
 from aerosafe.contracts.result import Result, Verdict
 from aerosafe.contracts.run import Axis, Channel, Run, RunSource, SensorRole
-from aerosafe.contracts.scan import PartInfo, ScanRecord
+from aerosafe.contracts.scan import PartInfo, ScanRecord, StoredScan
 from aerosafe.contracts.thermal import HotZone, ThermalFrame, ThermalResult
 
 __all__ = [
@@ -49,6 +49,7 @@ __all__ = [
     "ScanRecord",
     "SensorRole",
     "SliceImage",
+    "StoredScan",
     "ThermalFrame",
     "ThermalResult",
     "UltrasoundRecording",

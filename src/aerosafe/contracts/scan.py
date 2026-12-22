@@ -3,7 +3,9 @@
 from pydantic import AwareDatetime, Field
 
 from aerosafe.contracts.base import ABSOLUTE_ZERO_C, Contract
+from aerosafe.contracts.calibration import CalibrationParams
 from aerosafe.contracts.defect import DetectionResult
+from aerosafe.contracts.recording import RecordingSource
 
 
 class PartInfo(Contract):
@@ -23,3 +25,25 @@ class ScanRecord(Contract):
     ambient_temp_c: float | None = Field(default=None, gt=ABSOLUTE_ZERO_C)
     detection: DetectionResult
     notes: str = ""
+
+
+class StoredScan(Contract):
+    """One scan as kept in the part history (U7): metadata, detection and calibration.
+
+    Arrays (slice image, raw FMC) stay in NPZ files on disk and are loaded separately.
+    ``processing_json`` is the snapshot of the ultrasound settings used for processing.
+    ``is_baseline`` is set only by an operator choice, never automatically.
+    """
+
+    scan_id: str = Field(min_length=1)
+    part_id: str = Field(min_length=1)
+    scanned_at: AwareDatetime
+    position_index: int = Field(ge=0)
+    source: RecordingSource
+    ambient_temp_c: float | None = Field(default=None, gt=ABSOLUTE_ZERO_C)
+    is_baseline: bool
+    notes: str = ""
+    detection: DetectionResult
+    calibration: CalibrationParams
+    processing_json: str
+    has_fmc: bool
