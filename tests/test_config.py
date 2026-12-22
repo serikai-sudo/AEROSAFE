@@ -17,6 +17,8 @@ def test_default_blocks() -> None:
     assert ultrasound.probe_bandwidth_frac == 0.6
     assert (ultrasound.n_elements, ultrasound.element_pitch_mm) == (8, 5.0)
     assert ultrasound.sound_speed_m_s == 6320.0
+    assert ultrasound.dead_time_s == 1.5e-6
+    assert ultrasound.echo_min_peak_to_median == 6.0
 
 
 def test_probe_and_adc_frequencies_are_separate_fields() -> None:

@@ -2,7 +2,12 @@
 
 The chain is DC removal, edge taper, zero-phase Butterworth band-pass and time-gain
 compensation. The output stays real-valued so that TFM (F3) can build the analytic
-signal itself; ``envelope`` is a separate helper for inspection and detection.
+signal itself.
+
+Single recordings (U3) use ``preprocess_recording`` (no TGC, for calibration) and
+``display_envelope``, the only allowed way to get an envelope for display and echo search:
+it tapers the edges before the Hilbert transform, otherwise the FFT wraps the initial bang
+at t = 0 into a phantom peak on the last samples.
 
 All functions are pure: they never modify their input (contract arrays are read-only)
 and always return a new float64 array.
@@ -19,6 +24,7 @@ from scipy.signal.windows import tukey
 
 from aerosafe.config import Settings
 from aerosafe.contracts.ascan import AScan, FMCMatrix
+from aerosafe.contracts.recording import UltrasoundRecording
 
 logger = logging.getLogger(__name__)
 
@@ -153,3 +159,50 @@ def preprocess_fmc(fmc: FMCMatrix, settings: Settings) -> FMCMatrix:
         for ascan in fmc.ascans
     ]
     return FMCMatrix(n_elements=fmc.n_elements, ascans=ascans)
+
+
+def _band_taper_frac(n_samples: int, sample_rate_hz: float, settings: Settings) -> float:
+    ultrasound = settings.ultrasound
+    low_cut_hz = ultrasound.bandpass_low_frac * ultrasound.probe_center_freq_hz
+    return edge_taper_frac_for_band(n_samples, sample_rate_hz, low_cut_hz)
+
+
+def preprocess_recording(recording: UltrasoundRecording, settings: Settings) -> UltrasoundRecording:
+    """Single-recording chain for calibration: DC removal, edge taper, band-pass, no TGC.
+
+    All metadata is kept; ``channel_note`` is extended with ``preprocessed``.
+    """
+    ultrasound = settings.ultrasound
+    sample_rate_hz = recording.sample_rate_hz
+    processed = remove_dc(recording.voltage_v)
+    processed = apply_edge_taper(
+        processed, _band_taper_frac(processed.size, sample_rate_hz, settings)
+    )
+    processed = bandpass(
+        processed,
+        sample_rate_hz,
+        ultrasound.probe_center_freq_hz,
+        ultrasound.bandpass_low_frac,
+        ultrasound.bandpass_high_frac,
+        ultrasound.bandpass_order,
+    )
+    note = f"{recording.channel_note}, preprocessed" if recording.channel_note else "preprocessed"
+    return UltrasoundRecording.model_validate(
+        {
+            **recording.model_dump(exclude={"voltage_v", "channel_note"}),
+            "voltage_v": processed,
+            "channel_note": note,
+        }
+    )
+
+
+def display_envelope(
+    samples: FloatArray, sample_rate_hz: float, settings: Settings
+) -> NDArray[np.float64]:
+    """Envelope for display and echo search: edge taper first, then ``abs(hilbert)``.
+
+    The only allowed way to get an envelope of a recording. Without the taper the FFT in
+    ``hilbert`` wraps the initial bang into a phantom peak on the last samples.
+    """
+    tapered = apply_edge_taper(samples, _band_taper_frac(samples.size, sample_rate_hz, settings))
+    return envelope(tapered)

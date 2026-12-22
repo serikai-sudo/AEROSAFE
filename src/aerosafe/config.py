@@ -57,6 +57,20 @@ class UltrasoundSettings(BaseSettings):
         "synthetic generator.",
     )
 
+    dead_time_s: float = Field(
+        default=1.5e-6,
+        ge=0.0,
+        description="Dead zone after the initial bang where no echo is searched. To be refined "
+        "with the real probe: the bang ring-down must be over at this time.",
+    )
+    echo_min_peak_to_median: float = Field(
+        default=6.0,
+        gt=1.0,
+        description="An echo counts as found when the envelope peak in the search zone exceeds "
+        "this multiple of the envelope median. 3x gives false echoes on about 29% of pure-noise "
+        "records (Rayleigh envelope, peak/median up to ~4); 6x gave none in 300 records.",
+    )
+
     @model_validator(mode="after")
     def _check_band(self) -> "UltrasoundSettings":
         if self.bandpass_low_frac >= self.bandpass_high_frac:
