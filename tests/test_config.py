@@ -19,6 +19,12 @@ def test_default_blocks() -> None:
     assert ultrasound.sound_speed_m_s == 6320.0
     assert ultrasound.dead_time_s == 1.5e-6
     assert ultrasound.echo_min_peak_to_median == 6.0
+    assert ultrasound.backwall_margin_mm == 3.0
+    assert ultrasound.detection_margin_factor == 1.5
+    assert ultrasound.min_defect_pixels == 4
+    assert ultrasound.sidelobe_floor_frac == 0.4
+    assert (ultrasound.risk_amp_weight, ultrasound.risk_size_weight) == (0.6, 0.4)
+    assert (ultrasound.risk_amp_scale, ultrasound.risk_size_scale_mm) == (4.0, 10.0)
 
 
 def test_probe_and_adc_frequencies_are_separate_fields() -> None:

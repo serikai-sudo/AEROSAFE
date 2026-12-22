@@ -188,11 +188,13 @@ def build_calibration(
     source: str,
     settings: Settings,
     repeat_recordings: Sequence[UltrasoundRecording] | None = None,
+    detection_threshold: float | None = None,
 ) -> CalibrationParams:
     """Assemble ``CalibrationParams``.
 
-    ``detection_threshold`` is the U3 echo criterion (peak / median of the envelope) that
-    accepted the back-wall echo; the defect threshold is set separately in U6.
+    ``detection_threshold`` defaults to the U3 echo criterion (peak / median of the envelope)
+    that accepted the back-wall echo. Pass the defect threshold from
+    ``detection.calibrate_detection_threshold`` (U6) to store it instead.
     """
     repeatability_cv = (
         None if repeat_recordings is None else measure_repeatability(repeat_recordings, settings)
@@ -200,7 +202,11 @@ def build_calibration(
     return CalibrationParams(
         sound_speed_m_s=sound_speed_m_s,
         electronics_delay_s=electronics_delay_s,
-        detection_threshold=settings.ultrasound.echo_min_peak_to_median,
+        detection_threshold=(
+            settings.ultrasound.echo_min_peak_to_median
+            if detection_threshold is None
+            else detection_threshold
+        ),
         repeatability_cv=repeatability_cv,
         calibrated_at=datetime.now(UTC),
         source=source,

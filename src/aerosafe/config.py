@@ -70,6 +70,41 @@ class UltrasoundSettings(BaseSettings):
         "this multiple of the envelope median. 3x gives false echoes on about 29% of pure-noise "
         "records (Rayleigh envelope, peak/median up to ~4); 6x gave none in 300 records.",
     )
+    backwall_margin_mm: float = Field(
+        default=3.0,
+        gt=0.0,
+        description="Defect search stops this far above the back wall, and the back-wall gate "
+        "opens this far (one way) before each pair's back-wall echo. Covers the pulse length "
+        "and the back-wall arcs; to be refined on the reference block.",
+    )
+    detection_margin_factor: float = Field(
+        default=1.5,
+        gt=1.0,
+        description="Detection threshold = maximum amplitude in the analysis zone of clean "
+        "reference slices times this factor.",
+    )
+    min_defect_pixels: int = Field(
+        default=4, ge=1, description="Clusters with fewer pixels are discarded as noise."
+    )
+    sidelobe_floor_frac: float = Field(
+        default=0.4,
+        ge=0.0,
+        lt=1.0,
+        description="Clusters weaker than this fraction of the strongest cluster are discarded "
+        "as TFM side and grating lobes. 8 elements at 5 mm pitch (3.2 wavelengths) gave lobes "
+        "of 0.21-0.33 of the peak over 35 positions. A real flaw this much weaker than its "
+        "neighbour is hidden too.",
+    )
+    risk_amp_weight: float = Field(default=0.6, ge=0.0, description="Risk weight of amplitude.")
+    risk_size_weight: float = Field(default=0.4, ge=0.0, description="Risk weight of spot width.")
+    risk_amp_scale: float = Field(
+        default=4.0,
+        gt=1.0,
+        description="Peak / threshold ratio that gives the full amplitude part of the risk.",
+    )
+    risk_size_scale_mm: float = Field(
+        default=10.0, gt=0.0, description="Spot width that gives the full size part of the risk."
+    )
 
     @model_validator(mode="after")
     def _check_band(self) -> "UltrasoundSettings":
