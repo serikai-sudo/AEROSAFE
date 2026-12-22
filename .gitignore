@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node (future frontend)
+node_modules/
+.vite/
+frontend/dist/
+
+# Data and databases
+*.db
+*.sqlite3
+data/
+
+# Environment / editors
+.env
+.idea/
+.vscode/
+.DS_Store
