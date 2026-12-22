@@ -1,17 +1,92 @@
-"""Runtime settings, overridable via environment variables with the AEROSAFE_ prefix."""
+"""Runtime settings, overridable via environment variables.
+
+Two independent blocks, one per development branch of plan v4.0:
+
+* ``Settings.ultrasound``: U-branch, env prefix ``AEROSAFE_US_``;
+* ``Settings.vibration``: P-branch (CubeSat), env prefix ``AEROSAFE_VIB_``.
+
+Shared paths stay on the root with prefix ``AEROSAFE_``.
+"""
 
 from pathlib import Path
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class UltrasoundSettings(BaseSettings):
+    """U-branch settings: Red Pitaya digitizer, piezo probe, metal and preprocessing.
+
+    ``probe_center_freq_hz`` (what the piezo emits) and ``adc_sample_rate_hz`` (how fast
+    the ADC samples) are different quantities and must never be swapped.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="AEROSAFE_US_", frozen=True)
+
+    board_model: str = "STEMlab 125-14"
+    adc_sample_rate_hz: float = Field(default=125e6, gt=0.0)
+    probe_center_freq_hz: float = Field(
+        default=2.0e6,
+        gt=0.0,
+        description="Piezo centre frequency from the purchase plan. To be checked against the "
+        "piezo marking and the measured band at stage U3; the old simulator used 1.7e6.",
+    )
+    probe_bandwidth_frac: float = Field(
+        default=0.6, gt=0.0, lt=2.0, description="-6 dB fractional bandwidth of the probe."
+    )
+    n_elements: int = Field(default=8, ge=1)
+    element_pitch_mm: float = Field(default=5.0, gt=0.0)
+    sound_speed_m_s: float = Field(
+        default=6320.0,
+        gt=0.0,
+        description="Longitudinal speed of sound, default for aluminium alloys.",
+    )
+
+    bandpass_low_frac: float = Field(
+        default=0.5, gt=0.0, description="Lower band edge as a fraction of the centre frequency."
+    )
+    bandpass_high_frac: float = Field(
+        default=1.5, gt=0.0, description="Upper band edge as a fraction of the centre frequency."
+    )
+    bandpass_order: int = Field(default=4, ge=1)
+    tgc_enabled: bool = True
+    tgc_reference_leg_mm: float = Field(
+        default=5.0,
+        gt=0.0,
+        description="One-way depth with unit TGC gain; equals REFERENCE_PATH_MM / 2 of the "
+        "synthetic generator.",
+    )
+
+    @model_validator(mode="after")
+    def _check_band(self) -> "UltrasoundSettings":
+        if self.bandpass_low_frac >= self.bandpass_high_frac:
+            raise ValueError("bandpass_low_frac must be below bandpass_high_frac")
+        upper_band_hz = self.probe_center_freq_hz * (1.0 + self.probe_bandwidth_frac / 2.0)
+        if upper_band_hz >= self.adc_sample_rate_hz / 2.0:
+            raise ValueError(
+                f"probe band up to {upper_band_hz:.3g} Hz violates Nyquist for "
+                f"adc_sample_rate_hz={self.adc_sample_rate_hz:.3g}: are probe_center_freq_hz "
+                "and adc_sample_rate_hz swapped?"
+            )
+        return self
+
+
+class VibrationSettings(BaseSettings):
+    """P-branch (CubeSat vibration diagnostics) settings; fields arrive with stages P1+."""
+
+    model_config = SettingsConfigDict(env_prefix="AEROSAFE_VIB_", frozen=True)
 
 
 class Settings(BaseSettings):
     """Global AEROSAFE configuration.
 
-    Example override: ``AEROSAFE_DB_PATH=/tmp/test.db pytest``.
+    Example overrides: ``AEROSAFE_DB_PATH=/tmp/test.db``,
+    ``AEROSAFE_US_PROBE_CENTER_FREQ_HZ=2.25e6``.
     """
 
     model_config = SettingsConfigDict(env_prefix="AEROSAFE_", frozen=True)
 
     data_dir: Path = Path("data")
     db_path: Path = Path("data/aerosafe.db")
+    ultrasound: UltrasoundSettings = Field(default_factory=UltrasoundSettings)
+    vibration: VibrationSettings = Field(default_factory=VibrationSettings)

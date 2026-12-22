@@ -1,31 +1,53 @@
 """Data contracts: the only allowed way to pass data between AEROSAFE modules.
 
+Holds the contracts of both branches of plan v4.0: CubeSat vibration diagnostics
+(P-branch) and the ultrasonic scanner (U-branch).
+
 ``GroundTruthLabel`` is intentionally not exported here: it is for evaluation only and is
 imported by full path from ``aerosafe.contracts.labels``.
 """
 
+from aerosafe.contracts.ascan import AScan, FMCMatrix
 from aerosafe.contracts.assembly import Assembly, AssemblyPurpose
 from aerosafe.contracts.base import Contract, Float32Array1D, Float32Array2D, Float64Array1D
+from aerosafe.contracts.calibration import CalibrationParams
+from aerosafe.contracts.defect import Defect, DetectionResult
+from aerosafe.contracts.geometry import ArrayGeometry
+from aerosafe.contracts.image import SliceImage
 from aerosafe.contracts.quality import ChannelQuality, QualityCode, QualityIssue, RunQuality
 from aerosafe.contracts.result import Result, Verdict
 from aerosafe.contracts.run import Axis, Channel, Run, RunSource, SensorRole
+from aerosafe.contracts.scan import PartInfo, ScanRecord
+from aerosafe.contracts.thermal import HotZone, ThermalFrame, ThermalResult
 
 __all__ = [
+    "AScan",
+    "ArrayGeometry",
     "Assembly",
     "AssemblyPurpose",
     "Axis",
+    "CalibrationParams",
     "Channel",
     "ChannelQuality",
     "Contract",
+    "Defect",
+    "DetectionResult",
+    "FMCMatrix",
     "Float32Array1D",
     "Float32Array2D",
     "Float64Array1D",
+    "HotZone",
+    "PartInfo",
     "QualityCode",
     "QualityIssue",
     "Result",
     "Run",
     "RunQuality",
     "RunSource",
+    "ScanRecord",
     "SensorRole",
+    "SliceImage",
+    "ThermalFrame",
+    "ThermalResult",
     "Verdict",
 ]
