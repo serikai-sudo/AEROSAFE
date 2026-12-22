@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "aerosafe"
 version = "0.1.0"
-description = "Ground pre-flight scanner for hidden defects in general aviation: ultrasonic FMC/TFM imaging plus a thermal channel."
+description = "Detects mechanical changes in a small satellite from onboard sensor records and tells competing causes apart."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
