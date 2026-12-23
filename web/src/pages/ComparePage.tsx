@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useComparison, useGrowthSettings, usePartOverview, useSlice, useTrack } from '../api/queries';
 import type { ComparisonReport, MatchedDefect } from '../api/types';
 import { MatchStatusBadge, VerdictBadge } from '../components/Badge';
-import { Button } from '../components/Button';
+import { buttonClass } from '../components/Button';
 import { Card, KeyValue, Label, Skeleton } from '../components/Card';
 import { ErrorCard } from '../components/ErrorCard';
 import { ChartFrame, GrowthChart } from '../components/GrowthChart';
@@ -10,7 +10,6 @@ import { PageHeader } from '../components/Layout';
 import { SliceView } from '../components/SliceView';
 import { Cell, EmptyRow, Row, SkeletonRows, Table, type Column } from '../components/Table';
 import { CHECKS, POINTS, defectLabel, fmtDate, fmtMm, fmtSignedMm, plural, sentence } from '../lib/format';
-import { PDF_HINT } from './PartPage';
 
 const COLUMNS: Column[] = [
   { header: 'Пара', width: '12%' },
@@ -50,11 +49,9 @@ export function ComparePage({ partId }: { partId: string }) {
 
   const crumbs = [{ label: 'Детали', to: '/' }, { label: partId, to: `/parts/${enc}` }, { label: 'Сравнение' }];
   const pdf = (
-    <span title={PDF_HINT}>
-      <Button variant="primary" disabled>
-        Отчёт PDF
-      </Button>
-    </span>
+    <a href={`/api/parts/${enc}/report.pdf`} target="_blank" rel="noopener noreferrer" className={buttonClass('primary')}>
+      Отчёт PDF
+    </a>
   );
   const blockingError = overview.error ?? comparison.error;
   if (blockingError) {

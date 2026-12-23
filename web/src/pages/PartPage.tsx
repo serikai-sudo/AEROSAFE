@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { invalidateAfterScan, usePartOverview, useSetBaseline, useStartScan } from '../api/queries';
 import type { PartOverview } from '../api/types';
 import { Badge, SimBadge, VerdictBadge } from '../components/Badge';
-import { Button, ButtonLink, RowButton } from '../components/Button';
+import { Button, ButtonLink, RowButton, buttonClass } from '../components/Button';
 import { ErrorCard } from '../components/ErrorCard';
 import { PageHeader } from '../components/Layout';
 import { Metric } from '../components/Metric';
@@ -19,8 +19,6 @@ const COLUMNS: Column[] = [
   { header: 'Эталон', width: '17%' },
   { header: '', width: '10%' },
 ];
-
-export const PDF_HINT = 'Появится со следующим обновлением';
 
 function growthMetric(data: PartOverview): { value: string; note: string } {
   if (data.baseline_scan_id === null) return { value: 'нет', note: 'Эталон не выбран.' };
@@ -83,11 +81,9 @@ export function PartPage({ partId }: { partId: string }) {
             <ButtonLink variant="secondary" to={`/parts/${enc}/compare`}>
               Сравнить с эталоном
             </ButtonLink>
-            <span title={PDF_HINT}>
-              <Button variant="tertiary" disabled>
-                Отчёт PDF
-              </Button>
-            </span>
+            <a href={`/api/parts/${enc}/report.pdf`} target="_blank" rel="noopener noreferrer" className={buttonClass('tertiary')}>
+              Отчёт PDF
+            </a>
             <Button variant="primary" onClick={scan} disabled={startScan.isPending}>
               Сканировать
             </Button>

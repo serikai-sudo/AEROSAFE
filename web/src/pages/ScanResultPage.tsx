@@ -2,14 +2,13 @@ import { ApiError } from '../api/client';
 import { useComparison, useScan, useSlice, useTrack } from '../api/queries';
 import type { Defect } from '../api/types';
 import { Badge, RiskBadge, SimBadge, VerdictBadge } from '../components/Badge';
-import { Button, ButtonLink } from '../components/Button';
+import { Button, ButtonLink, buttonClass } from '../components/Button';
 import { Card, KeyValue, Label, Skeleton } from '../components/Card';
 import { ErrorCard } from '../components/ErrorCard';
 import { PageHeader } from '../components/Layout';
 import { SliceView, gridCaption } from '../components/SliceView';
 import { Cell, EmptyRow, Row, SkeletonRows, Table, type Column } from '../components/Table';
 import { DECISION, SOURCE_LABEL, defectLabel, fmtDateTime, fmtMm, sentence } from '../lib/format';
-import { PDF_HINT } from './PartPage';
 
 const COLUMNS: Column[] = [
   { header: 'ID', width: '8%' },
@@ -84,11 +83,15 @@ export function ScanResultPage({ scanId }: { scanId: string }) {
             <ButtonLink variant="secondary" to={`/parts/${partEnc}/compare?scan=${scanId}`}>
               Сравнить с эталоном
             </ButtonLink>
-            <span title={PDF_HINT}>
+            {partId ? (
+              <a href={`/api/parts/${partEnc}/report.pdf`} target="_blank" rel="noopener noreferrer" className={buttonClass('primary')}>
+                Отчёт PDF
+              </a>
+            ) : (
               <Button variant="primary" disabled>
                 Отчёт PDF
               </Button>
-            </span>
+            )}
           </>
         }
       />
