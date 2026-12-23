@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import type { Defect, SliceImage } from '../api/types';
+import type { Defect, SliceImage, ThermalView } from '../api/types';
 
 // The canvas has a fixed drawing buffer and the frame a fixed 16/9 aspect ratio, so the
 // slice occupies the same box before, during and after loading.
@@ -145,4 +145,137 @@ export function gridCaption(image: SliceImage | undefined): string | undefined {
   const x = image.x_grid_mm;
   const r = (v: number | undefined) => Math.round(v ?? 0).toString();
   return `глубина ${r(z[0])}..${r(z[z.length - 1])} мм, x ${r(x[0])}..${r(x[x.length - 1])} мм`;
+}
+
+// --- thermal frame (U9) ---------------------------------------------------------------------
+
+interface FrameMapping {
+  rows: number;
+  cols: number;
+  cell: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+/** Pixel "contain" mapping of the thermal frame into the same 640x360 box as the slice. */
+function frameMapping(view: ThermalView): FrameMapping {
+  const rows = view.deltas_c.length;
+  const cols = view.deltas_c[0]?.length ?? 0;
+  const cell = rows > 0 && cols > 0 ? Math.floor(Math.min(CANVAS_W / cols, CANVAS_H / rows)) : 0;
+  return {
+    rows,
+    cols,
+    cell,
+    offsetX: Math.round((CANVAS_W - cols * cell) / 2),
+    offsetY: Math.round((CANVAS_H - rows * cell) / 2),
+  };
+}
+
+function drawFrame(canvas: HTMLCanvasElement, view: ThermalView, map: FrameMapping): void {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  context.fillStyle = '#141414';
+  context.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  let peak = 0;
+  for (const row of view.deltas_c) for (const value of row) if (value > peak) peak = value;
+  view.deltas_c.forEach((row, r) => {
+    row.forEach((delta, c) => {
+      // grayscale by excess over the air, the darkest level is the page ink (20, 20, 20)
+      const level = peak > 0 ? Math.round((255 * Math.max(delta, 0)) / peak) : 0;
+      const value = Math.max(level, 20);
+      context.fillStyle = `rgb(${value}, ${value}, ${value})`;
+      context.fillRect(map.offsetX + c * map.cell, map.offsetY + r * map.cell, map.cell, map.cell);
+    });
+  });
+}
+
+export interface ThermalMarker {
+  key: string;
+  xMm: number;
+  label: string;
+}
+
+/** Thermal frame in part coordinates: hot zones as boxes, ultrasonic defects as x lines. */
+export function ThermalFrameView({
+  view,
+  markers = [],
+  topLeft,
+  bottomRight,
+}: {
+  view: ThermalView | undefined;
+  markers?: ThermalMarker[];
+  topLeft?: string;
+  bottomRight?: string;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const map = useMemo(() => (view ? frameMapping(view) : null), [view]);
+
+  useEffect(() => {
+    if (canvasRef.current && view && map) drawFrame(canvasRef.current, view, map);
+  }, [view, map]);
+
+  const colPx = (xMm: number): number | null => {
+    if (!view || !map) return null;
+    const col = (xMm - view.offset_x_mm) / view.scale_mm_per_px;
+    if (col < 0 || col > map.cols) return null;
+    return map.offsetX + col * map.cell;
+  };
+
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-control bg-ink">
+      {view ? (
+        <canvas
+          ref={canvasRef}
+          width={CANVAS_W}
+          height={CANVAS_H}
+          className="absolute inset-0 h-full w-full"
+          aria-label="Термокадр"
+        />
+      ) : (
+        <div className="absolute inset-0 animate-pulse bg-ink" aria-hidden />
+      )}
+      {view &&
+        map &&
+        view.zones.map((zone) => (
+          <div
+            key={`${zone.row_px}-${zone.col_px}`}
+            className="absolute border border-surface"
+            style={{
+              left: pct(map.offsetX + zone.col_px * map.cell, CANVAS_W),
+              top: pct(map.offsetY + zone.row_px * map.cell, CANVAS_H),
+              width: pct(zone.width_px * map.cell, CANVAS_W),
+              height: pct(zone.height_px * map.cell, CANVAS_H),
+            }}
+          >
+            <span className="absolute left-0 top-full z-10 mt-1 whitespace-nowrap bg-ink px-1 text-label font-semibold text-surface">
+              +{zone.max_delta_c.toFixed(1)} °C
+            </span>
+          </div>
+        ))}
+      {markers.map(({ key, xMm, label }) => {
+        const left = colPx(xMm);
+        if (left === null || !map) return null;
+        return (
+          <div
+            key={key}
+            className="absolute border-l border-dashed border-surface"
+            style={{ left: pct(left, CANVAS_W), top: pct(map.offsetY, CANVAS_H), height: pct(map.rows * map.cell, CANVAS_H) }}
+          >
+            <span className="absolute left-1 top-1 whitespace-nowrap text-label font-semibold text-surface">{label}</span>
+          </div>
+        );
+      })}
+      {topLeft && <span className="absolute left-3 top-2 z-10 bg-ink px-1 text-label text-muted">{topLeft}</span>}
+      {bottomRight && (
+        <span className="absolute bottom-2 right-3 z-10 bg-ink px-1 text-label text-muted">{bottomRight}</span>
+      )}
+    </div>
+  );
+}
+
+export function frameCaption(view: ThermalView | undefined): string | undefined {
+  if (!view) return undefined;
+  const cols = view.deltas_c[0]?.length ?? 0;
+  const r = (v: number) => Math.round(v).toString();
+  return `x ${r(view.offset_x_mm)}..${r(view.offset_x_mm + cols * view.scale_mm_per_px)} мм, нагрев над воздухом`;
 }

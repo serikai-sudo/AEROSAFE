@@ -19,9 +19,11 @@ from aerosafe.config import Settings
 from aerosafe.contracts.ascan import AScan, FMCMatrix
 from aerosafe.contracts.calibration import CalibrationParams
 from aerosafe.contracts.defect import Defect, DetectionResult
+from aerosafe.contracts.fusion import StoredThermal, ThermalFusion
 from aerosafe.contracts.image import SliceImage
 from aerosafe.contracts.recording import RecordingSource
 from aerosafe.contracts.scan import PartInfo, StoredScan
+from aerosafe.contracts.thermal import ThermalFrame
 from aerosafe.platform.db.models import PartRow, ScanDefectRow, UltrasoundScanRow
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,7 @@ logger = logging.getLogger(__name__)
 SCANS_DIR_NAME = "scans"
 SLICE_FILE_NAME = "slice.npz"
 FMC_FILE_NAME = "fmc.npz"
+THERMAL_FILE_NAME = "thermal.npz"
 
 
 class NotFoundError(LookupError):
@@ -100,6 +103,17 @@ def _write_fmc(path: Path, fmc: FMCMatrix) -> None:
     )
 
 
+def _write_thermal(path: Path, frame: ThermalFrame, fusion: ThermalFusion) -> None:
+    """Frame and its fusion as plain arrays and a JSON string, no pickle."""
+    np.savez(
+        path,
+        temps_c=frame.temps_c,
+        captured_at=np.str_(frame.captured_at.isoformat()),
+        ambient_temp_c=np.float64(np.nan if frame.ambient_temp_c is None else frame.ambient_temp_c),
+        fusion_json=np.str_(fusion.model_dump_json()),
+    )
+
+
 # --- scans --------------------------------------------------------------------------------
 
 
@@ -117,10 +131,25 @@ def save_scan(
     fmc: FMCMatrix | None = None,
     ambient_temp_c: float | None = None,
     notes: str = "",
+    thermal_frame: ThermalFrame | None = None,
+    thermal: ThermalFusion | None = None,
 ) -> str:
-    """Store one scan and return its ``scan_id``. Never marks it as baseline."""
+    """Store one scan and return its ``scan_id``. Never marks it as baseline.
+
+    ``thermal_frame`` and ``thermal`` (its fusion with ``detection``) come together or not
+    at all; without them the scan is stored with no thermal data (columns stay NULL).
+    """
     if session.get(PartRow, part_id) is None:
         raise NotFoundError(f"part '{part_id}' not found")
+    if (thermal_frame is None) != (thermal is None):
+        raise ValueError("thermal_frame and thermal are stored together or not at all")
+    confirms: dict[str, bool] = {}
+    if thermal is not None:
+        confirms = {check.defect_id: check.confirmed for check in thermal.checks}
+        if set(confirms) != {defect.id for defect in detection.defects}:
+            raise ValueError("thermal fusion does not match the defects of this detection")
+        if ambient_temp_c is None and thermal_frame is not None:
+            ambient_temp_c = thermal_frame.ambient_temp_c
     scan_id = uuid4().hex
     scan_dir = _scan_dir(settings, part_id, scan_id)
     scan_dir.mkdir(parents=True, exist_ok=False)
@@ -130,6 +159,10 @@ def save_scan(
     if fmc is not None:
         fmc_path = scan_dir / FMC_FILE_NAME
         _write_fmc(fmc_path, fmc)
+    thermal_path: Path | None = None
+    if thermal_frame is not None and thermal is not None:
+        thermal_path = scan_dir / THERMAL_FILE_NAME
+        _write_thermal(thermal_path, thermal_frame, thermal)
 
     row = UltrasoundScanRow(
         id=scan_id,
@@ -146,6 +179,8 @@ def save_scan(
         notes=notes,
         detection_image_ref=detection.image_ref,
         detected_at=detection.detected_at,
+        thermal_npz_path=None if thermal_path is None else _relative(settings, thermal_path),
+        channels_agree=None if thermal is None else thermal.result.channels_agree,
     )
     row.defects = [
         ScanDefectRow(
@@ -156,6 +191,7 @@ def save_scan(
             size_mm=defect.size_mm,
             peak_amplitude=defect.peak_amplitude,
             risk_score=defect.risk_score,
+            thermal_confirms=confirms.get(defect.id),
         )
         for rank, defect in enumerate(detection.defects)
     ]
@@ -195,6 +231,15 @@ def _stored_scan(row: UltrasoundScanRow) -> StoredScan:
             "calibration": CalibrationParams.model_validate_json(row.calibration_json),
             "processing_json": row.processing_json,
             "has_fmc": row.fmc_npz_path is not None,
+            "has_thermal": row.thermal_npz_path is not None,
+            "channels_agree": row.channels_agree,
+            "thermal_confirms": None
+            if row.thermal_npz_path is None
+            else {
+                defect.defect_id: defect.thermal_confirms
+                for defect in row.defects
+                if defect.thermal_confirms is not None
+            },
         }
     )
 
@@ -255,6 +300,23 @@ def load_fmc(session: Session, settings: Settings, scan_id: str) -> FMCMatrix | 
             )
         ]
         return FMCMatrix(n_elements=int(data["n_elements"]), ascans=ascans)
+
+
+def load_thermal(session: Session, settings: Settings, scan_id: str) -> StoredThermal | None:
+    """Thermal frame and fusion of the scan, or ``None`` when it has no thermal data."""
+    row = _scan_row(session, scan_id)
+    if row.thermal_npz_path is None:
+        return None
+    with np.load(settings.data_dir / row.thermal_npz_path, allow_pickle=False) as data:
+        ambient_temp_c = float(data["ambient_temp_c"])
+        frame = ThermalFrame(
+            temps_c=data["temps_c"],
+            captured_at=datetime.fromisoformat(str(data["captured_at"])),
+            ambient_temp_c=None if np.isnan(ambient_temp_c) else ambient_temp_c,
+        )
+        return StoredThermal(
+            frame=frame, fusion=ThermalFusion.model_validate_json(str(data["fusion_json"]))
+        )
 
 
 # --- baseline -----------------------------------------------------------------------------

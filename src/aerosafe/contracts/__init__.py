@@ -12,6 +12,12 @@ from aerosafe.contracts.assembly import Assembly, AssemblyPurpose
 from aerosafe.contracts.base import Contract, Float32Array1D, Float32Array2D, Float64Array1D
 from aerosafe.contracts.calibration import CalibrationParams
 from aerosafe.contracts.defect import Defect, DetectionResult
+from aerosafe.contracts.fusion import (
+    DefectThermalCheck,
+    StoredThermal,
+    ThermalFusion,
+    ThermalZone,
+)
 from aerosafe.contracts.geometry import ArrayGeometry
 from aerosafe.contracts.growth import (
     ComparisonReport,
@@ -42,6 +48,7 @@ __all__ = [
     "ComparisonVerdict",
     "Contract",
     "Defect",
+    "DefectThermalCheck",
     "DetectionResult",
     "FMCMatrix",
     "Float32Array1D",
@@ -63,8 +70,11 @@ __all__ = [
     "SensorRole",
     "SliceImage",
     "StoredScan",
+    "StoredThermal",
     "ThermalFrame",
+    "ThermalFusion",
     "ThermalResult",
+    "ThermalZone",
     "TrackPoint",
     "UltrasoundRecording",
     "Verdict",

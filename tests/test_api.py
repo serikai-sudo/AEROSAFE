@@ -13,9 +13,13 @@ from aerosafe.config import Settings
 from aerosafe.contracts.defect import Defect, DetectionResult
 from aerosafe.contracts.growth import ComparisonReport
 from aerosafe.contracts.image import SliceImage
+from aerosafe.contracts.scan import PartInfo
+from aerosafe.hal import SimThermalCamera
+from aerosafe.platform.db import repository
+from aerosafe.platform.thermal import analyse_frame
 from aerosafe.server.app import create_app
 from aerosafe.ultrasound.calibration import build_calibration
-from conftest import Scatterer, SyntheticPipeline
+from conftest import Scatterer, SyntheticPipeline, open_history_db
 
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 LONG_DASH = "\u2014"
@@ -227,3 +231,81 @@ def test_comparison_and_track_full_cycle(client: TestClient, pipeline: Synthetic
     assert body["forecast"]["n_points"] == 3
     assert body["forecast"]["reason"]
     assert LONG_DASH not in track.text
+
+
+# --- U9 thermal channel ---------------------------------------------------------------------
+
+
+def test_scan_without_thermal_frame_has_no_thermal_data(client: TestClient) -> None:
+    """Detection without a frame: no fusion is made, the scan is stored, /thermal is 404."""
+    create_part(client, "P-1")
+    scan_id = post_scan(client, "P-1")
+    meta = client.get(f"/scans/{scan_id}").json()
+    assert meta["has_thermal"] is False
+    assert meta["channels_agree"] is None
+    assert meta["thermal_confirms"] is None
+    assert_error(client.get(f"/scans/{scan_id}/thermal"), 404, "thermal_missing")
+    assert_error(client.get("/scans/nope/thermal"), 404, "not_found")
+
+
+def test_thermal_route_returns_deltas_zones_and_agreement(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path / "data", db_path=tmp_path / "db" / "aerosafe.db")
+    body = scan_body("P-1")
+    found = DetectionResult.model_validate(body["detection"])
+    frame = SimThermalCamera(
+        settings.thermal, hot_spots=[(0.5, 3.0)], ambient_temp_c=18.0, seed=4
+    ).capture_frame()
+    fusion = analyse_frame(frame, found, settings)
+    with open_history_db(settings) as session:
+        repository.create_part(session, PartInfo(part_id="P-1", description="", created_at=T0))
+        scan_id = repository.save_scan(
+            session,
+            settings,
+            part_id="P-1",
+            scanned_at=T0,
+            image=slice_image(),
+            detection=found,
+            calibration=build_calibration(
+                sound_speed_m_s=6320.0,
+                electronics_delay_s=0.0,
+                source="synthetic reference",
+                settings=settings,
+                detection_threshold=0.5,
+            ),
+            source="sim",
+            position_index=3,
+            thermal_frame=frame,
+            thermal=fusion,
+        )
+
+    with TestClient(create_app(settings)) as client:
+        meta = client.get(f"/scans/{scan_id}").json()
+        assert meta["has_thermal"] is True
+        assert meta["channels_agree"] is True
+        assert meta["thermal_confirms"] == {found.defects[0].id: True}
+        listed = client.get("/parts/P-1/scans").json()
+        assert listed[0]["channels_agree"] is True
+
+        response = client.get(f"/scans/{scan_id}/thermal")
+        assert response.status_code == 200, response.text
+        view = response.json()
+        assert view["scan_id"] == scan_id
+        assert view["ambient_temp_c"] == 18.0
+        deltas_c = np.array(view["deltas_c"])
+        assert deltas_c.shape == (24, 32)
+        # deltas over the air, not absolute temperatures
+        np.testing.assert_allclose(deltas_c, frame.temps_c - 18.0, atol=1e-3)
+        assert (view["scale_mm_per_px"], view["offset_x_mm"]) == (2.5, -40.0)
+        assert view["agree_radius_mm"] == 8.0
+        (zone,) = view["zones"]
+        assert abs(zone["x_mm"] - 0.5) <= 2.0
+        assert "depth_mm" not in zone
+        assert view["checks"] == [
+            {
+                "defect_id": found.defects[0].id,
+                "confirmed": True,
+                "nearest_zone_mm": pytest.approx(abs(zone["x_mm"] - 0.5)),
+            }
+        ]
+        assert view["channels_agree"] is True
+        assert LONG_DASH not in response.text

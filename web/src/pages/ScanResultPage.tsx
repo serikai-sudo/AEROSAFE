@@ -1,12 +1,13 @@
 import { ApiError } from '../api/client';
-import { useComparison, useScan, useSlice, useTrack } from '../api/queries';
-import type { Defect } from '../api/types';
+import { useState } from 'react';
+import { useComparison, useScan, useSlice, useThermal, useTrack } from '../api/queries';
+import type { Defect, StoredScan } from '../api/types';
 import { Badge, RiskBadge, SimBadge, VerdictBadge } from '../components/Badge';
 import { Button, ButtonLink, buttonClass } from '../components/Button';
 import { Card, KeyValue, Label, Skeleton } from '../components/Card';
 import { ErrorCard } from '../components/ErrorCard';
 import { PageHeader } from '../components/Layout';
-import { SliceView, gridCaption } from '../components/SliceView';
+import { SliceView, ThermalFrameView, frameCaption, gridCaption } from '../components/SliceView';
 import { Cell, EmptyRow, Row, SkeletonRows, Table, type Column } from '../components/Table';
 import { DECISION, SOURCE_LABEL, defectLabel, fmtDateTime, fmtMm, sentence } from '../lib/format';
 
@@ -24,11 +25,46 @@ function topDefect(defects: Defect[]): Defect | null {
   return defects.reduce<Defect | null>((best, d) => (best === null || d.risk_score > best.risk_score ? d : best), null);
 }
 
+type Channel = 'ultrasound' | 'thermal';
+
+function listLabels(labels: string[]): string {
+  return labels.length === 1 ? `дефект ${labels[0]}` : `дефекты ${labels.join(', ')}`;
+}
+
+/** Channel agreement line, from the stored fusion flags only (agreement is along x). */
+function agreementText(meta: StoredScan | undefined): string {
+  if (!meta) return '';
+  if (!meta.has_thermal || meta.channels_agree === null) return 'Термоданных нет, согласие каналов не проверено.';
+  const defects = meta.detection.defects;
+  if (meta.channels_agree) {
+    return defects.length === 0
+      ? 'Каналы согласны, оба канала не видят дефектов.'
+      : 'Каналы согласны, термоканал подтверждает все дефекты по координате x.';
+  }
+  if (defects.length === 0) return 'Термоканал видит нагрев, ультразвук дефектов не нашёл.';
+  const unconfirmed = defects
+    .map((defect, index) => ({ defect, label: defectLabel(index) }))
+    .filter(({ defect }) => meta.thermal_confirms?.[defect.id] !== true)
+    .map(({ label }) => label);
+  return `Термоканал не подтверждает ${listLabels(unconfirmed)}.`;
+}
+
+function confirmText(meta: StoredScan, defect: Defect): string {
+  const confirms = meta.thermal_confirms?.[defect.id];
+  if (confirms === undefined) return 'нет данных';
+  return confirms ? 'подтверждает' : 'не подтверждает';
+}
+
+const PILL = 'inline-flex h-8 items-center rounded-pill border border-ink px-3 text-label font-semibold';
+
 export function ScanResultPage({ scanId }: { scanId: string }) {
   const scan = useScan(scanId);
   const meta = scan.data;
   const partId = meta?.part_id ?? null;
   const slice = useSlice(meta ? scanId : null);
+  const thermal = useThermal(meta?.has_thermal ? scanId : null);
+  const [channel, setChannel] = useState<Channel>('ultrasound');
+  const showThermal = channel === 'thermal' && meta?.has_thermal === true;
   const comparison = useComparison(partId, meta ? scanId : null);
   const top = meta ? topDefect(meta.detection.defects) : null;
   const track = useTrack(partId, top);
@@ -98,33 +134,60 @@ export function ScanResultPage({ scanId }: { scanId: string }) {
       <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-5">
         <Card>
           <div className="mb-3 flex h-8 items-center justify-between">
-            <h2 className="text-body font-semibold">Срез металла, TFM</h2>
-            <div className="flex gap-2">
-              <span className="inline-flex h-8 items-center rounded-pill border border-ink bg-ink px-3 text-label font-semibold text-surface">
-                Ультразвук
-              </span>
+            <h2 className="text-body font-semibold">{showThermal ? 'Термокадр, поверхность детали' : 'Срез металла, TFM'}</h2>
+            <div className="flex gap-2" role="tablist" aria-label="Канал">
               <button
                 type="button"
-                disabled
-                title="Термоканал появится со следующим этапом"
-                className="inline-flex h-8 cursor-not-allowed items-center rounded-pill border border-ink bg-surface px-3 text-label font-semibold text-ink opacity-50"
+                role="tab"
+                aria-selected={!showThermal}
+                onClick={() => setChannel('ultrasound')}
+                className={`${PILL} ${showThermal ? 'bg-surface text-ink' : 'bg-ink text-surface'}`}
+              >
+                Ультразвук
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={showThermal}
+                disabled={!meta?.has_thermal}
+                title={meta && !meta.has_thermal ? 'Термоданных нет' : undefined}
+                onClick={() => setChannel('thermal')}
+                className={`${PILL} disabled:cursor-not-allowed disabled:opacity-50 ${
+                  showThermal ? 'bg-ink text-surface' : 'bg-surface text-ink'
+                }`}
               >
                 Термоканал
               </button>
             </div>
           </div>
-          <SliceView
-            image={slice.data}
-            markers={defects.map((defect, index) => ({
-              key: defect.id,
-              defect,
-              label: `${defectLabel(index)}, риск ${Math.round(defect.risk_score)}`,
-            }))}
-            topLeft={gridCaption(slice.data)}
-          />
+          {showThermal ? (
+            <ThermalFrameView
+              view={thermal.data}
+              markers={defects.map((defect, index) => ({ key: defect.id, xMm: defect.x_mm, label: defectLabel(index) }))}
+              topLeft={frameCaption(thermal.data)}
+              bottomRight={
+                thermal.data
+                  ? `Наложение в координатах детали, компенсация по воздуху ${thermal.data.ambient_temp_c.toFixed(1)} °C`
+                  : undefined
+              }
+            />
+          ) : (
+            <SliceView
+              image={slice.data}
+              markers={defects.map((defect, index) => ({
+                key: defect.id,
+                defect,
+                label: `${defectLabel(index)}, риск ${Math.round(defect.risk_score)}`,
+              }))}
+              topLeft={gridCaption(slice.data)}
+            />
+          )}
           <p className="mt-3 flex h-5 items-center gap-2 text-note text-secondary">
-            <span className="inline-block h-2 w-2 rounded-pill bg-ink" aria-hidden />
-            Термоканал не подключён, согласие каналов не проверено.
+            <span
+              className={`inline-block h-2 w-2 shrink-0 rounded-pill border border-ink ${meta?.channels_agree ? 'bg-ink' : 'bg-surface'}`}
+              aria-hidden
+            />
+            <span className="truncate">{agreementText(meta)}</span>
           </p>
         </Card>
         <div className="flex flex-col gap-4">
@@ -175,7 +238,9 @@ export function ScanResultPage({ scanId }: { scanId: string }) {
               <Cell>{fmtMm(defect.depth_mm)}</Cell>
               <Cell>{fmtMm(defect.size_mm)}</Cell>
               <Cell>{defect.peak_amplitude.toFixed(1)}</Cell>
-              <Cell className="text-caption">нет данных</Cell>
+              <Cell className={meta.thermal_confirms?.[defect.id] === undefined ? 'text-caption' : undefined}>
+                {confirmText(meta, defect)}
+              </Cell>
               <Cell>
                 <RiskBadge risk={defect.risk_score} />
               </Cell>

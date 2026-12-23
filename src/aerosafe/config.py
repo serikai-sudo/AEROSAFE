@@ -1,9 +1,12 @@
 """Runtime settings, overridable via environment variables.
 
-Two independent blocks, one per development branch of plan v4.0:
+Independent blocks, per development branch of plan v4.0:
 
 * ``Settings.ultrasound``: U-branch, env prefix ``AEROSAFE_US_``;
+* ``Settings.thermal``: U-branch thermal camera (U9), env prefix ``AEROSAFE_TH_``;
 * ``Settings.vibration``: P-branch (CubeSat), env prefix ``AEROSAFE_VIB_``.
+
+U-code reads ``ultrasound`` and ``thermal``; P-code reads only ``vibration``.
 
 Shared paths stay on the root with prefix ``AEROSAFE_``.
 """
@@ -152,6 +155,35 @@ class UltrasoundSettings(BaseSettings):
         return self
 
 
+class ThermalSettings(BaseSettings):
+    """U9 thermal camera (MLX90640, 32x24 pixels) and fusion with the ultrasonic channel.
+
+    A frame column maps linearly to the x coordinate of the part:
+    ``x_mm = offset_x_mm + (col + 0.5) * scale_mm_per_px``. ``scale_mm_per_px`` and
+    ``offset_x_mm`` are adjusted to the real mounting of the camera over the part. Rows are
+    not mapped: the camera sees the surface and resolves no depth, so the channels are
+    compared along x only. Hot zones are found on the excess over the air temperature.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="AEROSAFE_TH_", frozen=True)
+
+    frame_width_px: int = Field(default=32, ge=1)
+    frame_height_px: int = Field(default=24, ge=1)
+    scale_mm_per_px: float = Field(default=2.5, gt=0.0)
+    offset_x_mm: float = -40.0
+    delta_threshold_c: float = Field(default=2.0, gt=0.0)
+    min_zone_px: int = Field(default=3, ge=1)
+    agree_radius_mm: float = Field(default=8.0, gt=0.0)
+
+    def col_to_x_mm(self, col_px: float) -> float:
+        """Part x of a (fractional) frame column; the column index is of the pixel centre."""
+        return self.offset_x_mm + (col_px + 0.5) * self.scale_mm_per_px
+
+    def x_mm_to_col(self, x_mm: float) -> float:
+        """Inverse of ``col_to_x_mm``."""
+        return (x_mm - self.offset_x_mm) / self.scale_mm_per_px - 0.5
+
+
 class VibrationSettings(BaseSettings):
     """P-branch (CubeSat vibration diagnostics) settings; fields arrive with stages P1+."""
 
@@ -170,4 +202,5 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     db_path: Path = Path("data/aerosafe.db")
     ultrasound: UltrasoundSettings = Field(default_factory=UltrasoundSettings)
+    thermal: ThermalSettings = Field(default_factory=ThermalSettings)
     vibration: VibrationSettings = Field(default_factory=VibrationSettings)

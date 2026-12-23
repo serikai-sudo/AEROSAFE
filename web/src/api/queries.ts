@@ -12,6 +12,7 @@ import type {
   ScanJobState,
   SliceImage,
   StoredScan,
+  ThermalView,
   TrackResponse,
 } from './types';
 
@@ -23,6 +24,7 @@ export const keys = {
   partOverview: (partId: string) => ['part-overview', partId] as const,
   scan: (scanId: string) => ['scan', scanId] as const,
   slice: (scanId: string) => ['slice', scanId] as const,
+  thermal: (scanId: string) => ['thermal', scanId] as const,
   comparison: (partId: string, scanId: string) => ['comparison', partId, scanId] as const,
   track: (partId: string, xMm: number, depthMm: number) => ['track', partId, xMm, depthMm] as const,
   growthSettings: ['growth-settings'] as const,
@@ -63,6 +65,17 @@ export function useSlice(scanId: string | null) {
   return useQuery({
     queryKey: keys.slice(scanId ?? ''),
     queryFn: () => request<SliceImage>('GET', `/scans/${enc(scanId ?? '')}/slice`),
+    enabled: scanId !== null,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Stored thermal frames never change: fetched once, only for scans that have one. */
+export function useThermal(scanId: string | null) {
+  return useQuery({
+    queryKey: keys.thermal(scanId ?? ''),
+    queryFn: () => request<ThermalView>('GET', `/scans/${enc(scanId ?? '')}/thermal`),
     enabled: scanId !== null,
     staleTime: Infinity,
     placeholderData: keepPreviousData,

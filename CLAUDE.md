@@ -33,7 +33,7 @@ P1 единый вход (файлы и симулятор) → P2 провер�
 - `src/aerosafe/contracts/`: pydantic v2 модели данных обеих веток, единственный способ передавать данные между модулями.
 - `src/aerosafe/hal/`: абстрактные интерфейсы устройств.
 - `src/aerosafe/ultrasound/`: вся U-ветка (симулятор `sim.py`, предобработка `preprocessing.py`, далее U1-U12).
-- `src/aerosafe/config.py`: настройки (pydantic-settings), два раздельных блока, см. «Настройки».
+- `src/aerosafe/config.py`: настройки (pydantic-settings), раздельные блоки, см. «Настройки».
 - Папки `core/`, `platform/`, `server/`, `evaluation/`, `web/` и новые модули `ultrasound/` создаются только на своём шаге.
 
 Стек зафиксирован: Python 3.11, numpy, scipy, SQLAlchemy 2.0 + SQLite, FastAPI, pydantic v2, pytest, ruff. Позже: React 18 + Vite.
@@ -58,6 +58,7 @@ P1 единый вход (файлы и симулятор) → P2 провер�
 ## Настройки
 
 - Настройки ультразвука и вибраций раздельны: `Settings.ultrasound` (`UltrasoundSettings`, env-префикс `AEROSAFE_US_`) и `Settings.vibration` (`VibrationSettings`, env-префикс `AEROSAFE_VIB_`). Общие пути `data_dir`, `db_path` на корне (`AEROSAFE_`). U-код читает только `ultrasound`-блок, P-код только `vibration`-блок.
+- Термокамера (U9) в отдельном блоке `Settings.thermal` (`ThermalSettings`, env-префикс `AEROSAFE_TH_`): U-код читает `ultrasound` и `thermal`, P-код их не трогает.
 - Единственный источник частоты пьезо: `UltrasoundSettings.probe_center_freq_hz`. Не дублировать числовое значение частоты в коде, читать из настроек (исключение: тест значений по умолчанию в `tests/test_config.py`).
 - Запрещено путать `probe_center_freq_hz` (частота излучения пьезо, МГц) с `adc_sample_rate_hz` (частота оцифровки АЦП, 125 МГц). Это разные величины, валидатор `UltrasoundSettings` отклоняет перепутанные значения через проверку Найквиста.
 

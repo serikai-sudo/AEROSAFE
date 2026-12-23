@@ -59,6 +59,9 @@ class UltrasoundScanRow(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     detection_image_ref: Mapped[str] = mapped_column(String)
     detected_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    # U9 thermal channel: NULL when the scan has no thermal frame
+    thermal_npz_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    channels_agree: Mapped[bool | None] = mapped_column(nullable=True)
 
     part: Mapped[PartRow] = relationship(back_populates="scans")
     defects: Mapped[list["ScanDefectRow"]] = relationship(
@@ -78,5 +81,6 @@ class ScanDefectRow(Base):
     size_mm: Mapped[float] = mapped_column(Float)
     peak_amplitude: Mapped[float] = mapped_column(Float)
     risk_score: Mapped[float] = mapped_column(Float)
+    thermal_confirms: Mapped[bool | None] = mapped_column(nullable=True)
 
     scan: Mapped[UltrasoundScanRow] = relationship(back_populates="defects")

@@ -8,6 +8,7 @@ from aerosafe.hal.base import (
     Pulser,
     ThermalCamera,
 )
+from aerosafe.hal.thermal_sim import SimThermalCamera
 
 __all__ = [
     "AmbientTempSensor",
@@ -15,5 +16,6 @@ __all__ = [
     "FMCSource",
     "MotionAxis",
     "Pulser",
+    "SimThermalCamera",
     "ThermalCamera",
 ]

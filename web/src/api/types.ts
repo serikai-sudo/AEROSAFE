@@ -49,6 +49,41 @@ export interface StoredScan {
   calibration: CalibrationParams;
   processing_json: string;
   has_fmc: boolean;
+  has_thermal: boolean;
+  channels_agree: boolean | null;
+  thermal_confirms: Record<string, boolean> | null;
+}
+
+/** Hot region of a thermal frame: pixel box, excess over the air, centre x on the part (no depth). */
+export interface ThermalZone {
+  row_px: number;
+  col_px: number;
+  height_px: number;
+  width_px: number;
+  n_px: number;
+  max_delta_c: number;
+  max_temp_c: number;
+  x_mm: number;
+}
+
+export interface DefectThermalCheck {
+  defect_id: string;
+  confirmed: boolean;
+  nearest_zone_mm: number | null;
+}
+
+/** GET /scans/{id}/thermal: frame in excess over the air, rows by columns. */
+export interface ThermalView {
+  scan_id: string;
+  captured_at: string;
+  ambient_temp_c: number;
+  deltas_c: number[][];
+  scale_mm_per_px: number;
+  offset_x_mm: number;
+  agree_radius_mm: number;
+  zones: ThermalZone[];
+  checks: DefectThermalCheck[];
+  channels_agree: boolean;
 }
 
 export interface SliceImage {

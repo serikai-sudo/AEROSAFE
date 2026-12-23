@@ -7,6 +7,7 @@ and the calibration.
 
 from typing import Annotated
 
+import numpy as np
 from fastapi import APIRouter, Depends, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -15,10 +16,12 @@ from aerosafe.config import Settings
 from aerosafe.contracts.base import ABSOLUTE_ZERO_C
 from aerosafe.contracts.calibration import CalibrationParams
 from aerosafe.contracts.defect import DetectionResult
+from aerosafe.contracts.fusion import DefectThermalCheck, ThermalZone
 from aerosafe.contracts.image import SliceImage
 from aerosafe.contracts.recording import RecordingSource
 from aerosafe.contracts.scan import StoredScan
 from aerosafe.platform.db import repository
+from aerosafe.platform.thermal import ambient_deltas
 from aerosafe.server.app import ApiError, get_session, get_settings
 
 router = APIRouter(tags=["scans"])
@@ -44,6 +47,25 @@ class ScanUpload(BaseModel):
 
 class ScanCreated(BaseModel):
     scan_id: str
+
+
+class ThermalView(BaseModel):
+    """Thermal frame of a scan for the operator screen.
+
+    ``deltas_c`` is the excess over the air, rows by columns; absolute temperatures are not
+    shown. Zones carry only an x position on the part: the camera resolves no depth.
+    """
+
+    scan_id: str
+    captured_at: AwareDatetime
+    ambient_temp_c: float
+    deltas_c: list[list[float]]
+    scale_mm_per_px: float
+    offset_x_mm: float
+    agree_radius_mm: float
+    zones: list[ThermalZone]
+    checks: list[DefectThermalCheck]
+    channels_agree: bool
 
 
 def _not_found(exc: repository.NotFoundError) -> ApiError:
@@ -93,6 +115,33 @@ def get_scan_slice(scan_id: str, session: SessionDep, settings: SettingsDep) -> 
         return repository.load_slice(session, settings, scan_id)
     except repository.NotFoundError as exc:
         raise _not_found(exc) from exc
+
+
+@router.get("/scans/{scan_id}/thermal")
+def get_scan_thermal(scan_id: str, session: SessionDep, settings: SettingsDep) -> ThermalView:
+    """Frame in excess over the air, hot zones and the channel agreement of the scan."""
+    try:
+        stored = repository.load_thermal(session, settings, scan_id)
+    except repository.NotFoundError as exc:
+        raise _not_found(exc) from exc
+    if stored is None or stored.frame.ambient_temp_c is None:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "thermal_missing", f"scan '{scan_id}' has no thermal data"
+        )
+    fusion = stored.fusion
+    deltas_c = ambient_deltas(stored.frame)
+    return ThermalView(
+        scan_id=scan_id,
+        captured_at=stored.frame.captured_at,
+        ambient_temp_c=stored.frame.ambient_temp_c,
+        deltas_c=np.round(deltas_c, 3).tolist(),
+        scale_mm_per_px=fusion.scale_mm_per_px,
+        offset_x_mm=fusion.offset_x_mm,
+        agree_radius_mm=fusion.agree_radius_mm,
+        zones=fusion.zones,
+        checks=fusion.checks,
+        channels_agree=fusion.result.channels_agree,
+    )
 
 
 @router.put("/parts/{part_id}/baseline/{scan_id}")

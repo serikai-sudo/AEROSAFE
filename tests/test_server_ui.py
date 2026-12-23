@@ -146,6 +146,16 @@ def test_scan_sim_runs_pipeline_and_stores_synthetic_scan(client: TestClient) ->
     (got,) = stored["detection"]["defects"]
     assert (got["x_mm"], got["size_mm"]) == pytest.approx((expected.x_mm, expected.size_mm))
 
+    # U9: the simulated thermal frame has its hot spot over the first crack scatterer
+    assert stored["has_thermal"] is True
+    assert stored["channels_agree"] is True
+    assert stored["thermal_confirms"] == {got["id"]: True}
+    view = client.get(f"/scans/{scan_id}/thermal").json()
+    (zone,) = view["zones"]
+    first_scatterer_mm = simulation.crack_scene(3)[0].x_mm
+    assert abs(zone["x_mm"] - first_scatterer_mm) <= 2.0
+    assert view["ambient_temp_c"] == simulation.SIM_AMBIENT_C
+
     assert_error(client.get("/scan-jobs/nope"), 404, "not_found")
     cancel = client.post(f"/scan-jobs/{job['job_id']}/cancel")
     assert cancel.json()["status"] == "done"  # a finished job stays finished

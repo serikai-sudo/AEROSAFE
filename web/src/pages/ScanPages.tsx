@@ -127,7 +127,7 @@ export function ScanProgressPage({ partId, jobId }: { partId: string; jobId: str
               <KeyValue name="Калибровка" value={state ? `от ${fmtDate(state.calibrated_at)}` : ''} />
               <KeyValue name="Усреднение" value="1 импульс" />
               <KeyValue name="Температура воздуха" value="нет датчика" />
-              <KeyValue name="Термокадр" value="не подключён" />
+              <KeyValue name="Термокадр" value="имитация" />
             </div>
           </Card>
           <Card>

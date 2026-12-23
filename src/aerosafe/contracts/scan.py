@@ -33,6 +33,10 @@ class StoredScan(Contract):
     Arrays (slice image, raw FMC) stay in NPZ files on disk and are loaded separately.
     ``processing_json`` is the snapshot of the ultrasound settings used for processing.
     ``is_baseline`` is set only by an operator choice, never automatically.
+
+    U9 thermal channel: ``has_thermal`` tells whether a thermal frame is stored;
+    ``channels_agree`` and ``thermal_confirms`` (defect id to confirmation, along x only)
+    are ``None`` for scans without one.
     """
 
     scan_id: str = Field(min_length=1)
@@ -47,3 +51,6 @@ class StoredScan(Contract):
     calibration: CalibrationParams
     processing_json: str
     has_fmc: bool
+    has_thermal: bool = False
+    channels_agree: bool | None = None
+    thermal_confirms: dict[str, bool] | None = None

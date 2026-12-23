@@ -1,9 +1,9 @@
-"""Tests for the split ultrasound / vibration settings."""
+"""Tests for the split ultrasound / thermal / vibration settings."""
 
 import pytest
 from pydantic import ValidationError
 
-from aerosafe.config import Settings, UltrasoundSettings, VibrationSettings
+from aerosafe.config import Settings, ThermalSettings, UltrasoundSettings, VibrationSettings
 
 
 def test_default_blocks() -> None:
@@ -57,3 +57,19 @@ def test_env_prefixes_are_separate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AEROSAFE_VIB_PROBE_CENTER_FREQ_HZ", "9e6")
     monkeypatch.delenv("AEROSAFE_US_PROBE_CENTER_FREQ_HZ")
     assert Settings().ultrasound.probe_center_freq_hz == 2.0e6
+
+
+def test_thermal_block_defaults_and_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
+    thermal = Settings().thermal
+    assert isinstance(thermal, ThermalSettings)
+    assert (thermal.frame_width_px, thermal.frame_height_px) == (32, 24)
+    assert (thermal.scale_mm_per_px, thermal.offset_x_mm) == (2.5, -40.0)
+    assert (thermal.delta_threshold_c, thermal.min_zone_px) == (2.0, 3)
+    assert thermal.agree_radius_mm == 8.0
+    # 32 columns cover -40..40 mm, column centres at -38.75 and 38.75 mm
+    assert thermal.col_to_x_mm(0) == -38.75
+    assert thermal.col_to_x_mm(31) == 38.75
+    assert thermal.x_mm_to_col(thermal.col_to_x_mm(12.3)) == pytest.approx(12.3)
+    monkeypatch.setenv("AEROSAFE_TH_AGREE_RADIUS_MM", "5")
+    monkeypatch.setenv("AEROSAFE_US_AGREE_RADIUS_MM", "99")
+    assert Settings().thermal.agree_radius_mm == 5.0

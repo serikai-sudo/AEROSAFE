@@ -23,7 +23,9 @@ from aerosafe.contracts.calibration import CalibrationParams
 from aerosafe.contracts.geometry import ArrayGeometry
 from aerosafe.contracts.image import SliceImage
 from aerosafe.contracts.recording import UltrasoundRecording
+from aerosafe.hal.thermal_sim import SimThermalCamera
 from aerosafe.platform.db import repository
+from aerosafe.platform.thermal import analyse_frame
 from aerosafe.ultrasound.calibration import (
     build_calibration,
     calibrate_two_references,
@@ -66,6 +68,9 @@ THRESHOLD_SCANS = 3
 REPEATABILITY_SCANS = 5
 PLATE_BANG_DECAY_S = 0.5e-6
 SIM_SOURCE_NOTE = "имитация"
+# Simulated thermal frame of a scan: hot spot over the first crack scatterer, air 22 C
+SIM_AMBIENT_C = 22.0
+SIM_HOT_SPOT_DELTA_C = 3.0
 
 STAGES = ("acquire", "tfm", "detect", "save")
 JobStatus = Literal["running", "done", "cancelled", "failed"]
@@ -240,13 +245,24 @@ def _done(job: ScanJob) -> None:
 
 
 def run_scan_job(job: ScanJob, settings: Settings, session_factory: sessionmaker[Session]) -> None:
-    """Acquire, reconstruct, detect and store one simulated scan, stage by stage."""
+    """Acquire, reconstruct, detect and store one simulated scan, stage by stage.
+
+    The thermal frame is simulated with the ultrasound one (stage ``acquire``) and fused
+    with the detection (stage ``detect``); both are stored with the scan.
+    """
     try:
         x_grid_mm, z_grid_mm = demo_grid(settings)
         geometry = demo_geometry(settings)
         if not _enter(job, "acquire"):
             return
-        fmc = _fmc_source(settings, crack_scene(job.crack_points), job.seed).acquire_fmc()
+        scatterers = crack_scene(job.crack_points)
+        fmc = _fmc_source(settings, scatterers, job.seed).acquire_fmc()
+        thermal_frame = SimThermalCamera(
+            settings.thermal,
+            hot_spots=[(scatterers[0].x_mm, SIM_HOT_SPOT_DELTA_C)],
+            ambient_temp_c=SIM_AMBIENT_C,
+            seed=job.seed,
+        ).capture_frame()
         _done(job)
 
         if not _enter(job, "tfm"):
@@ -273,6 +289,7 @@ def run_scan_job(job: ScanJob, settings: Settings, session_factory: sessionmaker
             backwall_depth_mm=BACKWALL_MM,
             image_ref=f"sim-{job.job_id}",
         )
+        thermal = analyse_frame(thermal_frame, detection, settings)
         _done(job)
 
         if not _enter(job, "save"):
@@ -289,6 +306,8 @@ def run_scan_job(job: ScanJob, settings: Settings, session_factory: sessionmaker
                 source="sim",
                 position_index=image.position_index,
                 notes=f"синтетика: трещина из {job.crack_points} точек, seed {job.seed}",
+                thermal_frame=thermal_frame,
+                thermal=thermal,
             )
         with job.lock:
             job.scan_id = scan_id
