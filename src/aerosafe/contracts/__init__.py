@@ -31,7 +31,16 @@ from aerosafe.contracts.image import SliceImage
 from aerosafe.contracts.quality import ChannelQuality, QualityCode, QualityIssue, RunQuality
 from aerosafe.contracts.recording import RecordingSource, UltrasoundRecording
 from aerosafe.contracts.result import Result, Verdict
-from aerosafe.contracts.run import Axis, Channel, Run, RunSource, SensorRole
+from aerosafe.contracts.run import (
+    Axis,
+    Channel,
+    ChannelMeta,
+    Placement,
+    Run,
+    RunMeta,
+    RunSource,
+    SensorRole,
+)
 from aerosafe.contracts.scan import PartInfo, ScanRecord, StoredScan
 from aerosafe.contracts.thermal import HotZone, ThermalFrame, ThermalResult
 
@@ -43,6 +52,7 @@ __all__ = [
     "Axis",
     "CalibrationParams",
     "Channel",
+    "ChannelMeta",
     "ChannelQuality",
     "ComparisonReport",
     "ComparisonVerdict",
@@ -59,11 +69,13 @@ __all__ = [
     "MatchStatus",
     "MatchedDefect",
     "PartInfo",
+    "Placement",
     "QualityCode",
     "QualityIssue",
     "RecordingSource",
     "Result",
     "Run",
+    "RunMeta",
     "RunQuality",
     "RunSource",
     "ScanRecord",

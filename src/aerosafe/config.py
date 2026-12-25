@@ -185,9 +185,36 @@ class ThermalSettings(BaseSettings):
 
 
 class VibrationSettings(BaseSettings):
-    """P-branch (CubeSat vibration diagnostics) settings; fields arrive with stages P1+."""
+    """P-branch (CubeSat vibration diagnostics) settings: logger and shaker excitation.
+
+    All values are working assumptions to be refined on the real stand and logger:
+
+    * ``sample_rate_hz``: rate of the accelerometer logger, one for all channels;
+    * ``default_duration_s``: length of one recording;
+    * ``excitation_low_hz``, ``excitation_high_hz``: band of the shaker noise. Outside it
+      the model is not excited and responses carry only sensor noise.
+    """
 
     model_config = SettingsConfigDict(env_prefix="AEROSAFE_VIB_", frozen=True)
+
+    sample_rate_hz: float = Field(default=3200.0, gt=0.0)
+    default_duration_s: float = Field(default=10.0, gt=0.0)
+    excitation_low_hz: float = Field(default=20.0, gt=0.0)
+    excitation_high_hz: float = Field(default=1200.0, gt=0.0)
+
+    @model_validator(mode="after")
+    def _check_excitation_band(self) -> "VibrationSettings":
+        if self.excitation_low_hz >= self.excitation_high_hz:
+            raise ValueError(
+                f"excitation_low_hz={self.excitation_low_hz:.6g} must be below "
+                f"excitation_high_hz={self.excitation_high_hz:.6g}"
+            )
+        if self.excitation_high_hz >= self.sample_rate_hz / 2.0:
+            raise ValueError(
+                f"excitation_high_hz={self.excitation_high_hz:.6g} violates Nyquist for "
+                f"sample_rate_hz={self.sample_rate_hz:.6g}"
+            )
+        return self
 
 
 class Settings(BaseSettings):

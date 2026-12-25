@@ -73,3 +73,16 @@ def test_thermal_block_defaults_and_mapping(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("AEROSAFE_TH_AGREE_RADIUS_MM", "5")
     monkeypatch.setenv("AEROSAFE_US_AGREE_RADIUS_MM", "99")
     assert Settings().thermal.agree_radius_mm == 5.0
+
+
+def test_vibration_block_defaults_and_band(monkeypatch: pytest.MonkeyPatch) -> None:
+    vibration = Settings().vibration
+    assert (vibration.sample_rate_hz, vibration.default_duration_s) == (3200.0, 10.0)
+    assert (vibration.excitation_low_hz, vibration.excitation_high_hz) == (20.0, 1200.0)
+    with pytest.raises(ValidationError, match="must be below"):
+        VibrationSettings(excitation_low_hz=1200.0)
+    with pytest.raises(ValidationError, match="Nyquist"):
+        VibrationSettings(sample_rate_hz=2400.0)
+    monkeypatch.setenv("AEROSAFE_VIB_SAMPLE_RATE_HZ", "6400")
+    monkeypatch.setenv("AEROSAFE_US_SAMPLE_RATE_HZ", "1")
+    assert Settings().vibration.sample_rate_hz == 6400.0

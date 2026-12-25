@@ -13,10 +13,12 @@ import aerosafe.contracts
 from aerosafe.contracts import (
     Assembly,
     Channel,
+    ChannelMeta,
     ChannelQuality,
     QualityIssue,
     Result,
     Run,
+    RunMeta,
     RunQuality,
 )
 from aerosafe.contracts.labels import GroundTruthLabel
@@ -33,7 +35,7 @@ def make_channel(name: str = "imu_x", **overrides: object) -> Channel:
         "axis": "x",
         "unit": "m/s^2",
         "sample_rate_hz": 1000.0,
-        "sensor_role": "onboard",
+        "sensor_role": "response",
         "samples": np.sin(np.linspace(0.0, 20.0, 256)).astype(np.float32),
     }
     fields.update(overrides)
@@ -137,8 +139,31 @@ def test_channel_rejects_bad_samples(bad_samples: object) -> None:
         make_channel(samples=bad_samples)
 
 
+def test_channel_vocabulary_role_placement_source() -> None:
+    channel = make_channel(placement="board")
+    assert (channel.sensor_role, channel.placement) == ("response", "board")
+    assert make_channel().placement is None
+    for bad in ({"sensor_role": "onboard"}, {"sensor_role": None}, {"placement": "antenna"}):
+        with pytest.raises(ValidationError):
+            make_channel(**bad)
+    assert make_run(source="file").source == "file"
+    with pytest.raises(ValidationError, match="source"):
+        make_run(source="csv")
+
+
+def test_channel_meta_requires_role_and_placement_of_response() -> None:
+    assert ChannelMeta(name="shaker", unit="m/s^2", sensor_role="reference").placement is None
+    with pytest.raises(ValidationError, match="must state its placement"):
+        ChannelMeta(name="imu", unit="m/s^2", sensor_role="response")
+    with pytest.raises(ValidationError, match="sensor_role"):
+        ChannelMeta.model_validate({"name": "imu", "unit": "m/s^2", "placement": "board"})
+    channel = ChannelMeta(name="shaker", unit="m/s^2", sensor_role="reference")
+    with pytest.raises(ValidationError, match="duplicate channel names"):
+        RunMeta(run_id="r", assembly_id="a", started_at=NOW, channels=[channel, channel])
+
+
 def test_analysis_contracts_have_no_answer_fields() -> None:
-    for model in (Run, Channel, Result):
+    for model in (Run, Channel, RunMeta, ChannelMeta, Result):
         assert set(model.model_fields).isdisjoint(ANSWER_FIELDS), model.__name__
 
 
@@ -225,16 +250,40 @@ def imports_labels(tree: ast.AST) -> bool:
     return False
 
 
+def imports_evaluation(tree: ast.AST) -> bool:
+    """``aerosafe.evaluation`` knows the answer: importing it would bypass the labels guard."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            modules = [f"{node.module}.{alias.name}" for alias in node.names]
+        else:
+            continue
+        if any(f"{module}.".startswith("aerosafe.evaluation.") for module in modules):
+            return True
+    return False
+
+
+def analysis_files() -> list[Path]:
+    """Every module of the package except the labels themselves and ``evaluation``."""
+    return [
+        path
+        for path in SRC_ROOT.rglob("*.py")
+        if path != SRC_ROOT / "contracts" / "labels.py"
+        and path.relative_to(SRC_ROOT).parts[0] != "evaluation"
+    ]
+
+
 def test_ground_truth_is_isolated_from_analysis_code() -> None:
     assert "GroundTruthLabel" not in aerosafe.contracts.__all__
     assert not hasattr(aerosafe.contracts, "GroundTruthLabel")
-    allowed = {SRC_ROOT / "contracts" / "labels.py"}
+    files = analysis_files()
+    assert {SRC_ROOT / "core" / "sim.py", SRC_ROOT / "core" / "io.py"} <= set(files)
     offenders = [
         str(path.relative_to(SRC_ROOT))
-        for path in SRC_ROOT.rglob("*.py")
-        if path not in allowed
-        and "evaluation" not in path.relative_to(SRC_ROOT).parts
-        and imports_labels(ast.parse(path.read_text(encoding="utf-8")))
+        for path in files
+        for tree in [ast.parse(path.read_text(encoding="utf-8"))]
+        if imports_labels(tree) or imports_evaluation(tree)
     ]
     assert offenders == []
 
@@ -248,3 +297,15 @@ def test_isolation_guard_detects_label_imports() -> None:
     ):
         assert imports_labels(ast.parse(source)), source
     assert not imports_labels(ast.parse("from aerosafe.contracts import Run"))
+
+
+def test_isolation_guard_detects_evaluation_imports() -> None:
+    for source in (
+        "import aerosafe.evaluation",
+        "import aerosafe.evaluation.scenarios",
+        "from aerosafe import evaluation",
+        "from aerosafe.evaluation import scenarios",
+        "from aerosafe.evaluation.scenarios import make_labeled_run",
+    ):
+        assert imports_evaluation(ast.parse(source)), source
+    assert not imports_evaluation(ast.parse("from aerosafe.core.sim import StandSimulator"))
